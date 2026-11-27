@@ -133,6 +133,11 @@ vi.mock('@/lib/supabase/server', () => ({
   createClient: () => ({ from: mockFrom }),
 }));
 
+vi.mock('@/lib/config/puck-preview', () => ({
+  getEditorPuckData: () => mockEditorRead(),
+}));
+const mockEditorRead = vi.fn();
+
 vi.mock('@/lib/config/server', () => ({
   invalidateConfig: vi.fn(),
 }));
@@ -157,32 +162,19 @@ describe('getPuckData', () => {
     mockUpdateResult = { error: null };
   });
 
-  it('returns puck columns from property', async () => {
+  it('returns puck columns from the authorized editor read', async () => {
+    mockEditorRead.mockResolvedValue({ data: mockPropertyResult.data });
     const { getPuckData } = await import('../actions');
-    const result = await getPuckData();
-    expect(result).toMatchObject({
-      puckPages: null,
-      puckRoot: null,
-      puckTemplate: null,
-      puckPagesDraft: null,
-      puckRootDraft: null,
-      puckPageMeta: null,
+    expect(await getPuckData()).toMatchObject({
+      puckPages: null, puckRoot: null, puckTemplate: null,
+      puckPagesDraft: null, puckRootDraft: null, puckPageMeta: null,
     });
   });
 
-  it('returns error when no default property', async () => {
-    mockOrgResult = { data: { id: 'org-1', default_property_id: null }, error: null };
+  it('preserves an editor read denial', async () => {
+    mockEditorRead.mockResolvedValue({ error: 'Admin access required' });
     const { getPuckData } = await import('../actions');
-    const result = await getPuckData();
-    expect(result).toHaveProperty('error');
-    expect((result as { error: string }).error).toContain('no default property');
-  });
-
-  it('returns error when org query fails', async () => {
-    mockOrgResult = { data: null, error: { message: 'DB error' } };
-    const { getPuckData } = await import('../actions');
-    const result = await getPuckData();
-    expect(result).toHaveProperty('error');
+    expect(await getPuckData()).toEqual({ error: 'Admin access required' });
   });
 });
 

@@ -37,9 +37,6 @@ export interface SiteConfig {
   puckPages: Record<string, unknown> | null;
   puckRoot: Record<string, unknown> | null;
   puckTemplate: string | null;
-  puckPagesDraft: Record<string, unknown> | null;
-  puckRootDraft: Record<string, unknown> | null;
-  puckPageMeta: Record<string, { title: string; slug: string; createdAt: string }> | null;
   mapDisplayConfig: ResolvedMapDisplayConfig;
   communicationsEnabled: boolean;
 }
@@ -79,9 +76,6 @@ export function buildSiteConfig(
     puck_pages: unknown | null;
     puck_root: unknown | null;
     puck_template: string | null;
-    puck_pages_draft: unknown | null;
-    puck_root_draft: unknown | null;
-    puck_page_meta: unknown | null;
     map_display_config?: unknown | null;
     communications_enabled?: boolean | null;
   }
@@ -113,9 +107,6 @@ export function buildSiteConfig(
     puckPages: property.puck_pages as Record<string, unknown> | null ?? null,
     puckRoot: property.puck_root as Record<string, unknown> | null ?? null,
     puckTemplate: property.puck_template ?? null,
-    puckPagesDraft: property.puck_pages_draft as Record<string, unknown> | null ?? null,
-    puckRootDraft: property.puck_root_draft as Record<string, unknown> | null ?? null,
-    puckPageMeta: property.puck_page_meta as Record<string, { title: string; slug: string; createdAt: string }> | null ?? null,
     mapDisplayConfig: resolveMapDisplayConfig(
       org.map_display_config as MapDisplayConfig | null,
       property.map_display_config as MapDisplayConfig | null,

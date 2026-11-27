@@ -1,6 +1,6 @@
 import { defaultCache } from '@serwist/next/worker';
 import type { PrecacheEntry, SerwistGlobalConfig } from 'serwist';
-import { Serwist, CacheFirst, ExpirationPlugin, NetworkFirst, StaleWhileRevalidate } from 'serwist';
+import { Serwist, CacheFirst, ExpirationPlugin, NetworkFirst, NetworkOnly, StaleWhileRevalidate } from 'serwist';
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -16,6 +16,15 @@ const serwist = new Serwist({
   clientsClaim: true,
   navigationPreload: true,
   runtimeCaching: [
+    // Private previews and editor responses must recheck the current session, including offline.
+    {
+      matcher: ({ url, sameOrigin }) => sameOrigin && (
+        url.searchParams.get('preview') === 'true' ||
+        url.pathname === '/api/debug-puck-data' ||
+        /\/site-builder(?:\/|$)/.test(url.pathname)
+      ),
+      handler: new NetworkOnly(),
+    },
     // Override defaultCache's CacheFirst for /_next/static JS with
     // StaleWhileRevalidate so deployments aren't blocked by stale chunks.
     {

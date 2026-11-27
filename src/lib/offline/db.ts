@@ -9,7 +9,6 @@ import type {
   Photo,
   Entity,
   EntityType,
-  Property,
   Org,
   Role,
   OrgMembership,
@@ -20,6 +19,7 @@ import type {
   SyncMetadata,
   TileCacheMetadata,
   CachedRecord,
+  OfflineProperty,
 } from './types';
 
 type Cached<T> = T & CachedRecord;
@@ -38,7 +38,7 @@ export class OfflineDatabase extends Dexie {
   item_entities!: EntityTable<Cached<Record<string, unknown>>, 'id'>;
   update_entities!: EntityTable<Cached<Record<string, unknown>>, 'id'>;
   location_history!: EntityTable<Cached<Record<string, unknown>>, 'id'>;
-  properties!: EntityTable<Cached<Property>, 'id'>;
+  properties!: EntityTable<Cached<OfflineProperty>, 'id'>;
   orgs!: EntityTable<Cached<Org>, 'id'>;
   roles!: EntityTable<Cached<Role>, 'id'>;
   org_memberships!: EntityTable<Cached<OrgMembership>, 'id'>;
@@ -81,6 +81,14 @@ export class OfflineDatabase extends Dexie {
     this.version(3).stores({
       geo_layer_cache: '&id, version, fetchedAt',
     });
+
+    this.version(4).stores({}).upgrade(tx =>
+      tx.table('properties').toCollection().modify(row => {
+        delete row.puck_pages_draft;
+        delete row.puck_root_draft;
+        delete row.puck_page_meta;
+      })
+    );
   }
 }
 

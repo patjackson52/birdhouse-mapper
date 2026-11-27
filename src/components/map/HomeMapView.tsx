@@ -1,5 +1,6 @@
 "use client";
 
+import { OFFLINE_PROPERTY_COLUMNS } from '@/lib/offline/types';
 import { Suspense, useEffect, useState, useRef } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -122,7 +123,7 @@ function HomeMapViewContent() {
             const { createClient } = await import("@/lib/supabase/client");
             const supabase = createClient();
             // Get the property from Supabase to find resolvedOrgId
-            const { data: propData } = await supabase.from('properties').select('*').eq('id', propertyId).single();
+            const { data: propData } = await supabase.from('properties').select(OFFLINE_PROPERTY_COLUMNS).eq('id', propertyId).single();
             if (propData) {
               await offlineStore.db.properties.put({ ...propData, _synced_at: new Date().toISOString() });
               await offlineStore.syncProperty(propertyId, propData.org_id);

@@ -24,9 +24,6 @@ export const DEFAULT_CONFIG: SiteConfig = {
   puckPages: null,
   puckRoot: null,
   puckTemplate: null,
-  puckPagesDraft: null,
-  puckRootDraft: null,
-  puckPageMeta: null,
   mapDisplayConfig: resolveMapDisplayConfig(null, null),
   communicationsEnabled: false,
 };

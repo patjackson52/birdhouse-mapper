@@ -1,3 +1,4 @@
+import { OFFLINE_PROPERTY_COLUMNS } from '@/lib/offline/types';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { OfflineDatabase } from './db';
 import type { MutationRecord } from './types';
@@ -177,7 +178,8 @@ export async function syncPropertyData(
     const meta = await db.sync_metadata.get(metaId);
     const lastSynced = meta?.last_synced_at || '1970-01-01T00:00:00Z';
 
-    let query = supabase.from(tableName).select('*');
+    const table = supabase.from(tableName);
+    let query = tableName === 'properties' ? table.select(OFFLINE_PROPERTY_COLUMNS) : table.select('*');
 
     const propertyScoped = ['items', 'item_updates', 'photos'];
     const orgScoped = ['item_types', 'custom_fields', 'update_types', 'update_type_fields', 'entities', 'entity_types', 'geo_layers', 'roles', 'org_memberships'];

@@ -1,3 +1,9 @@
+import type { Property } from '@/lib/types';
+
+// Fields used by the public map, lists and offline tile downloads.
+export const OFFLINE_PROPERTY_COLUMNS = 'id,org_id,name,slug,map_default_lat,map_default_lng';
+export type OfflineProperty = Pick<Property, 'id' | 'org_id' | 'name' | 'slug' | 'map_default_lat' | 'map_default_lng'>;
+
 export type MutationOperation = 'insert' | 'update' | 'delete';
 export type MutationStatus = 'pending' | 'in_flight' | 'failed' | 'completed';
 

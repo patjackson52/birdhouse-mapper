@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { headers } from 'next/headers';
+import { getPuckPreview } from '@/lib/config/puck-preview';
 import { getConfig } from '@/lib/config/server';
 import { HomeMapView } from '@/components/map/HomeMapView';
 import { PerfOverlay } from '@/components/perf/PerfOverlay';
@@ -23,10 +24,10 @@ export default async function HomePage({ searchParams }: HomePageProps) {
 
   const config = await getConfig();
 
-  const isPreview = searchParams?.preview === 'true';
+  const previewRequested = searchParams?.preview === 'true';
 
   // Forward non-preview query params to /map (preserves deep links like ?item=123)
-  if (!isPreview && Object.keys(searchParams).length > 0) {
+  if (!previewRequested && Object.keys(searchParams).length > 0) {
     const query = new URLSearchParams();
     for (const [key, value] of Object.entries(searchParams)) {
       if (typeof value === 'string') {
@@ -39,13 +40,12 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   }
 
   // Puck home page — in preview mode use draft data if available
-  const puckLandingData = isPreview
-    ? (config.puckPagesDraft?.['/'] ?? config.puckPages?.['/'])
-    : config.puckPages?.['/'];
+  const preview = await getPuckPreview(previewRequested, config.propertyId);
+  const puckLandingData = preview?.puck_pages_draft?.['/'] ?? config.puckPages?.['/'];
   if (puckLandingData) {
     return (
       <main className="pb-20 md:pb-0">
-        {isPreview && (
+        {preview && (
           <>
             <PreviewReloadListener />
             <div className="bg-yellow-100 px-4 py-2 text-center text-sm text-yellow-800">

@@ -3,6 +3,7 @@ import Navigation from '@/components/layout/Navigation';
 import { PuckRootRenderer } from '@/components/puck/PuckRootRenderer';
 import { ConfigProvider } from '@/lib/config/client';
 import { getConfig } from '@/lib/config/server';
+import { getPuckPreview } from '@/lib/config/puck-preview';
 import { getLogoUrlServer } from '@/lib/config/logo-server';
 import { resolveTheme, themeToCssVars } from '@/lib/config/themes';
 import { UserLocationProvider } from '@/lib/location/provider';
@@ -58,10 +59,8 @@ export default async function RootLayout({
   const supabase = createClient();
   const { data: { user } } = await supabase.auth.getUser();
 
-  const isPreview = headersList.get('x-preview') === 'true';
-  const puckRoot = (isPreview
-    ? (config.puckRootDraft ?? config.puckRoot)
-    : config.puckRoot) as Data | null;
+  const preview = await getPuckPreview(headersList.get('x-preview') === 'true', config.propertyId);
+  const puckRoot = (preview?.puck_root_draft ?? config.puckRoot) as Data | null;
   const isAdminRoute = headersList.get('x-is-admin-route') === 'true';
 
   return (

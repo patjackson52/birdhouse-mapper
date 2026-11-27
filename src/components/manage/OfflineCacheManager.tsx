@@ -8,16 +8,16 @@ import {
   getTileCacheStatus,
   clearTileCache,
 } from '@/lib/offline/tile-manager';
-import type { Property } from '@/lib/types';
+import type { OfflineProperty } from '@/lib/offline/types';
 import type { SyncMetadata } from '@/lib/offline/types';
 
 interface PropertyCacheStatus {
-  property: Property;
+  property: OfflineProperty;
   syncMeta: SyncMetadata[];
   tileStatus: string;
 }
 
-export function OfflineCacheManager({ orgId, properties }: { orgId: string; properties: Property[] }) {
+export function OfflineCacheManager({ orgId, properties }: { orgId: string; properties: OfflineProperty[] }) {
   const { syncProperty, isOnline } = useOfflineStore();
   const [statuses, setStatuses] = useState<PropertyCacheStatus[]>([]);
   const [storageEstimate, setStorageEstimate] = useState<{ used: string; available: string } | null>(null);
@@ -49,7 +49,7 @@ export function OfflineCacheManager({ orgId, properties }: { orgId: string; prop
     }
   }, [refreshStatuses]);
 
-  const handleDownloadProperty = async (property: Property) => {
+  const handleDownloadProperty = async (property: OfflineProperty) => {
     if (!isOnline) return;
     await syncProperty(property.id, orgId);
     if (property.map_default_lat && property.map_default_lng) {

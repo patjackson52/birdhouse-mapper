@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import { getPuckPreview } from '@/lib/config/puck-preview';
 import { getConfig } from '@/lib/config/server';
 import { PuckPageRenderer } from '@/components/puck/PuckPageRenderer';
 import { PreviewReloadListener } from '@/components/puck/PreviewReloadListener';
@@ -13,13 +14,11 @@ export default async function CatchAllPage({ params, searchParams }: CatchAllPag
   const { slug: segments } = await params;
   const resolvedSearchParams = await searchParams;
   const path = `/${segments.join('/')}`;
-  const isPreview = resolvedSearchParams?.preview === 'true';
 
   const config = await getConfig();
 
-  const pageData = isPreview
-    ? (config.puckPagesDraft?.[path] ?? config.puckPages?.[path])
-    : config.puckPages?.[path];
+  const preview = await getPuckPreview(resolvedSearchParams?.preview === 'true', config.propertyId);
+  const pageData = preview?.puck_pages_draft?.[path] ?? config.puckPages?.[path];
 
   if (!pageData) {
     notFound();
@@ -27,7 +26,7 @@ export default async function CatchAllPage({ params, searchParams }: CatchAllPag
 
   return (
     <main className="pb-20 md:pb-0">
-      {isPreview && (
+      {preview && (
         <>
           <PreviewReloadListener />
           <div className="bg-yellow-100 px-4 py-2 text-center text-sm text-yellow-800">
