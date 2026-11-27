@@ -1,0 +1,107 @@
+import http from 'node:http';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+
+const services = new Map([['rest', 3000], ['auth', 9999], ['storage', 5000]]);
+const methods = 'GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE';
+const allowedHeaders = [
+  'accept', 'accept-encoding', 'accept-profile', 'apikey', 'authorization',
+  'cache-control', 'content-encoding', 'content-language', 'content-profile',
+  'content-type', 'if-match', 'if-modified-since', 'if-none-match',
+  'prefer', 'range', 'range-unit', 'x-client-info', 'x-supabase-api-version',
+  'x-upsert', 'x-metadata', 'upload-length', 'upload-offset', 'upload-metadata',
+  'tus-resumable', 'upload-concat', 'upload-defer-length'
+];
+const digest = value => createHash('sha256').update(value).digest();
+const error = (status, message) => ({status, message});
+const returnsWithoutKey = (service, path, method) =>
+  ['GET','HEAD'].includes(method) && (
+    (service === 'auth' && ['/authorize', '/callback', '/verify'].includes(path)) ||
+    (service === 'storage' && /^\/object\/(public|sign)\//.test(path))
+  );
+
+export function makeGatewayConfig(env) {
+  const site = new URL(env.STAGING_SITE_URL);
+  const api = new URL(env.STAGING_API_URL);
+  if (!/^https:\/\/[a-z0-9-]+\.pages\.dev$/.test(site.origin) ||
+      !/^https:\/\/[a-z0-9.-]+\.run\.app$/.test(api.origin) ||
+      env.STAGING_SITE_URL !== site.origin || env.STAGING_API_URL !== api.origin) {
+    throw Error('Expected exact staging Pages and Cloud Run HTTPS origins');
+  }
+  const keys = ['ANON_KEY', 'SERVICE_KEY'].map((name, index) => {
+    const token = env[name];
+    const claims = JSON.parse(Buffer.from(token?.split('.')[1] || '', 'base64url').toString());
+    if (claims.role !== ['anon', 'service_role'][index] || claims.ref !== 'fairbanks-staging') {
+      throw Error('Expected distinct staging API keys');
+    }
+    return digest(token);
+  });
+  return {site:site.origin, api:api.origin, keys};
+}
+
+export function routeRequest(req, config) {
+  const origin = req.headers.origin;
+  if (origin && origin !== config.site && origin !== config.api) return error(403, 'Unapproved origin');
+  if (req.headers.host !== new URL(config.api).host) return error(404, 'Unknown API host');
+  const match = /^\/(rest|auth|storage)\/v1(?=\/|\?|$)([^?]*)(\?.*)?$/.exec(req.url);
+  if (!match || /[\\#]/.test(req.url)) return error(404, 'Unknown endpoint');
+  const [,service, suffix, query = ''] = match;
+  const path = suffix || '/';
+  if (req.method === 'OPTIONS') return {status:204};
+  const key = req.headers.apikey;
+  if (!returnsWithoutKey(service, path, req.method) &&
+      (typeof key !== 'string' || !config.keys.some(value => timingSafeEqual(value, digest(key))))) {
+    return error(401, 'Invalid API key');
+  }
+  const headers = {};
+  for (const name of allowedHeaders) if (req.headers[name] !== undefined) headers[name] = req.headers[name];
+  if (!headers.authorization && typeof key === 'string' && config.keys.some(value => timingSafeEqual(value, digest(key)))) {
+    headers.authorization = 'Bearer ' + key;
+  }
+  if (service === 'auth' && req.headers.cookie) headers.cookie = req.headers.cookie;
+  headers.host = new URL(config.api).host;
+  headers['x-forwarded-host'] = headers.host;
+  headers['x-forwarded-proto'] = 'https';
+  headers['x-forwarded-prefix'] = '/' + service + '/v1';
+  headers['x-forwarded-path'] = req.url.split('?')[0];
+  return {port:services.get(service), path:path + query, headers};
+}
+
+export function createGateway(config) {
+  return http.createServer((req,res) => {
+    const route = routeRequest(req, config);
+    // Sidecars validate the bearer token and enforce DB and object policies.
+    const cors = { 'cache-control':'private, no-store', 'vary':'Origin' };
+    if ([config.site,config.api].includes(req.headers.origin)) Object.assign(cors, {
+      'access-control-allow-origin':req.headers.origin,
+      'access-control-allow-headers':allowedHeaders.join(', '),
+      'access-control-allow-methods':methods,
+      'access-control-expose-headers':'content-range, range, content-location, location, preference-applied, etag, upload-offset, tus-resumable',
+      'access-control-allow-credentials':'true'
+    });
+    if (route.status) {
+      res.writeHead(route.status, cors).end(route.message);
+      return;
+    }
+    const upstream = http.request({hostname:'127.0.0.1', port:route.port, method:req.method, path:route.path, headers:route.headers}, incoming => {
+      const headers = {...incoming.headers};
+      const hop = (headers.connection || '').split(',').map(k => k.trim().toLowerCase());
+      for (const name of [...Object.keys(headers).filter(k => k.startsWith('access-control-')),
+        ...hop, 'connection','keep-alive','transfer-encoding','upgrade','trailer']) delete headers[name];
+      res.writeHead(incoming.statusCode, {...headers, ...cors});
+      incoming.on('error', () => res.destroy());
+      incoming.pipe(res);
+    });
+    upstream.on('error', () => {
+      if (res.headersSent) res.destroy();
+      else res.writeHead(502,cors).end('Service unavailable');
+    });
+    req.on('error', () => upstream.destroy());
+    res.on('close', () => { if (!res.writableEnded) upstream.destroy(); });
+    req.pipe(upstream);
+  });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  createGateway(makeGatewayConfig(process.env)).listen(Number(process.env.PORT || 8080), '0.0.0.0');
+}

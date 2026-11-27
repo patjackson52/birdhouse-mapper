@@ -59,6 +59,11 @@ export function OfflineProvider({ children }: { children: React.ReactNode }) {
     setIsSyncing(true);
 
     try {
+      // An open, idle browser must not wake the database to drain an empty queue.
+      if (await getPendingCount(db) === 0) {
+        setPendingCount(0);
+        return;
+      }
       const supabase = createClient();
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
