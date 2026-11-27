@@ -32,9 +32,23 @@ UNION ALL SELECT format('GRANT EXECUTE ON FUNCTION %I.%I(%s) TO %I;',
                  AND d.objid=p.oid AND d.deptype='e')
  AND has_function_privilege(r,p.oid,'EXECUTE')
 UNION ALL SELECT format('GRANT USAGE ON SCHEMA %I TO %I;',nspname,r)
- FROM roles CROSS JOIN pg_namespace WHERE nspname IN ('public','auth','extensions')
+ FROM roles CROSS JOIN pg_namespace WHERE nspname IN ('public','auth','extensions','storage')
  AND has_schema_privilege(r,oid,'USAGE')
 ORDER BY 1
+"""
+
+# GoTrue opens unqualified tables at startup. Scope this default to its own
+# service login and staging database so migrations use the imported auth schema.
+AUTH_LOGIN_SEARCH_PATH = "ALTER ROLE supabase_auth_admin IN DATABASE fairbanks_staging SET search_path TO auth;"
+
+# Leave source-configured paths and extension-owned functions untouched. Restrict
+# only app-owned SECURITY DEFINER functions that would inherit their caller's path.
+UNCONFIGURED_DEFINERS = """
+SELECT p.oid::regprocedure AS routine FROM pg_proc p
+ WHERE p.pronamespace = 'public'::regnamespace AND p.prokind = 'f' AND p.prosecdef
+ AND NOT EXISTS (SELECT FROM unnest(p.proconfig) setting WHERE setting LIKE 'search_path=%')
+ AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass
+                 AND d.objid = p.oid AND d.deptype = 'e')
 """
 
 BOOT = """
@@ -54,6 +68,8 @@ GRANT anon, authenticated, service_role TO authenticator, supabase_storage_admin
 GRANT CREATE ON DATABASE fairbanks_staging TO supabase_auth_admin, supabase_storage_admin;
 CREATE SCHEMA storage AUTHORIZATION supabase_storage_admin;
 ALTER SCHEMA auth OWNER TO supabase_auth_admin;
+""" + AUTH_LOGIN_SEARCH_PATH + """
+
 -- Objects inside auth are dedicated to GoTrue. Do not transfer public SECURITY DEFINER functions.
 DO $$ DECLARE obj record; BEGIN
  FOR obj IN SELECT c.relname,c.relkind FROM pg_class c WHERE c.relnamespace='auth'::regnamespace
@@ -72,9 +88,17 @@ END $$;
 REVOKE CREATE ON DATABASE fairbanks_staging FROM supabase_auth_admin, supabase_storage_admin;
 ALTER DEFAULT PRIVILEGES FOR ROLE supabase_auth_admin REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 GRANT USAGE ON SCHEMA public, extensions TO supabase_auth_admin, supabase_storage_admin;
--- Source signup function uses unqualified public.users. Restrict its lookup
--- to trusted namespaces independent of the GoTrue session's search path.
-ALTER FUNCTION public.handle_new_user() SET search_path = pg_catalog, public, pg_temp;
+DO $$ DECLARE obj record; BEGIN
+ FOR obj IN """ + UNCONFIGURED_DEFINERS + """ LOOP
+  IF obj.routine = 'public.handle_new_user()'::regprocedure THEN
+   -- The signup trigger uses public.users and needs no extension objects.
+   ALTER FUNCTION public.handle_new_user() SET search_path = pg_catalog, public, pg_temp;
+  ELSE
+   EXECUTE format('ALTER FUNCTION %s SET search_path = pg_catalog, public, extensions, pg_temp',
+                  obj.routine);
+  END IF;
+ END LOOP;
+END $$;
 """
 
 VERIFY = """
@@ -82,9 +106,17 @@ DO $$ BEGIN
  IF has_table_privilege('anon','auth.users','SELECT')
  OR has_table_privilege('authenticated','auth.users','SELECT')
  OR has_table_privilege('authenticator','auth.users','SELECT')
- OR has_schema_privilege('authenticated','public','CREATE')
- OR has_schema_privilege('anon','public','CREATE')
+ OR EXISTS (SELECT FROM (VALUES ('anon'::name), ('authenticated'), ('service_role')) roles(r)
+            CROSS JOIN (VALUES ('public'::name), ('extensions')) schemas(n)
+            WHERE has_schema_privilege(r, n, 'CREATE'))
  THEN RAISE EXCEPTION 'Runtime role exposes protected data or allows schema creation'; END IF;
+ IF NOT EXISTS (SELECT FROM pg_db_role_setting
+   WHERE setrole='supabase_auth_admin'::regrole
+     AND setdatabase=(SELECT oid FROM pg_database WHERE datname=current_database())
+     AND 'search_path=auth'=ANY(setconfig)) THEN
+  RAISE EXCEPTION 'Missing GoTrue database-scoped auth schema default'; END IF;
+ IF EXISTS (""" + UNCONFIGURED_DEFINERS + """) THEN
+  RAISE EXCEPTION 'Unconfigured application SECURITY DEFINER search path'; END IF;
 END $$;
 SAVEPOINT signup_probe;
 SET LOCAL ROLE supabase_auth_admin;

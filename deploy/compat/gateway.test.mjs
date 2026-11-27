@@ -80,3 +80,60 @@ test('streams a credentialed SDK upload to the fixed sidecar and preserves respo
   assert.deepEqual(Buffer.concat(upload),Buffer.from([1,2,3]));
   assert.equal(Buffer.concat(output).toString(),'{"ok":true}');
 });
+
+test('relays fixed-length and streamed request bodies byte-for-byte over HTTP', async t => {
+  const {default: http} = await import('node:http');
+  const {once} = await import('node:events');
+  const {createGateway} = await import('./gateway.mjs');
+  const received = [];
+  const storage = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    received.push({method: req.method, headers: req.headers, body: Buffer.concat(chunks)});
+    res.writeHead(200).end();
+  });
+  const gateway = createGateway(config);
+  for (const server of [storage, gateway]) {
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(() => new Promise(resolve => server.close(resolve)));
+  }
+
+  // Use a free port for the Storage fixture while exercising both real HTTP hops.
+  const request = http.request;
+  t.mock.method(http, 'request', (options, callback) => {
+    assert.equal(options.hostname, '127.0.0.1');
+    assert.equal(options.port, 5000);
+    return request({...options, port: storage.address().port}, callback);
+  });
+
+  const json = Buffer.from('{"prefixes":["sample/é.jpg","sample/b.jpg"]}');
+  const binary = Buffer.from([0, 255, 1, 127, 0, 128]);
+  for (const [method, body, framedByLength] of [
+    ['DELETE', json, true], ['DELETE', json, false],
+    ['POST', binary, true], ['POST', binary, false],
+  ]) {
+    const framing = framedByLength ? {'content-length': String(body.length)} : {'transfer-encoding': 'chunked'};
+    const client = request({
+      hostname: '127.0.0.1', port: gateway.address().port, method,
+      path: '/storage/v1/object/test-bucket', agent: false,
+      headers: {
+        host: 'compat.run.app', apikey: env.ANON_KEY,
+        'content-type': method === 'DELETE' ? 'application/json' : 'application/octet-stream',
+        ...framing,
+      },
+    });
+    const response = once(client, 'response');
+    client.write(body.subarray(0, 2));
+    client.end(body.subarray(2));
+    const [res] = await response;
+    res.resume();
+    await once(res, 'end');
+    assert.equal(res.statusCode, 200);
+    const actual = received.shift();
+    assert.equal(actual.method, method);
+    assert.deepEqual(actual.body, body);
+    assert.equal(actual.headers['content-length'], framing['content-length']);
+    assert.equal(actual.headers['transfer-encoding'], framing['transfer-encoding']);
+  }
+});

@@ -35,6 +35,13 @@ browser cache and inspect requests to discover links outside those fields.
 
 Run `python3 scripts/migration/runtime_roles.py` with the same source and staging DSNs **before starting the compatibility services**. This separate transaction enables three dedicated service logins without passwords, restores application DML and function permissions from the source for the three API roles, and compares effective grants before committing. It transfers the GoTrue schema objects to its service account, creates the empty Storage schema under its separate service account and tests a real profile-provisioning insert inside a rolled-back savepoint. Set dedicated staging service passwords through a secure operator session and supply their DSNs through Secret Manager. Keep the importer/admin credential outside the application.
 
+After the runtime grants bootstrap and **before allowing public gateway access**, run
+`python3 scripts/migration/protect_property_drafts.py` with those same source and staging
+connections. It preserves authenticated property-column privileges and grants anonymous
+readers access only to source-readable columns outside the draft and page metadata fields.
+The transaction tests the public projection and each restricted column with zero-row queries
+as the anonymous role. The command can be rerun after permission changes.
+
 Start the source-compatible GoTrue release with fresh JWT, OAuth, and mail settings. Set the REST authenticator DSN and Storage service DSN separately. Initialize the version-matched Storage service on the empty schema, then restore verified objects and policies. Keep staging access restricted since active application-level invite/anonymous-grant bearer tokens may also appear in the copied public schema. They are separate from GoTrue credentials.
 
 Use `python3 -B -m unittest discover -s scripts/migration -p 'test_*.py'` for the offline fixtures. Live same-user login, OAuth callback, private file download, server-only service role access, tenant isolation, and new staged signup/update still need end-to-end verification.

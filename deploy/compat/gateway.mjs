@@ -55,6 +55,16 @@ export function routeRequest(req, config) {
   }
   const headers = {};
   for (const name of allowedHeaders) if (req.headers[name] !== undefined) headers[name] = req.headers[name];
+  const length = req.headers['content-length'];
+  const transfer = req.headers['transfer-encoding'];
+  if (transfer !== undefined) {
+    if (length !== undefined) return error(400, 'Conflicting request framing');
+    if (transfer.trim().toLowerCase() !== 'chunked') return error(501, 'Unsupported transfer coding');
+    // Node de-chunks the incoming stream. Explicitly frame the new hop even for DELETE.
+    headers['transfer-encoding'] = 'chunked';
+  } else if (length !== undefined) {
+    headers['content-length'] = length;
+  }
   if (!headers.authorization && typeof key === 'string' && config.keys.some(value => timingSafeEqual(value, digest(key)))) {
     headers.authorization = 'Bearer ' + key;
   }

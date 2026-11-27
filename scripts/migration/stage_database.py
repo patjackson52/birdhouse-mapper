@@ -49,6 +49,10 @@ PSQL = ["psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=terse", "-w"]
 
 
 def query(env, sql):
+    # The Supabase session pooler can discard libpq startup options. Set the
+    # database-side session default before the caller opens any transaction.
+    if env.get("PGOPTIONS") == "-c default_transaction_read_only=on":
+        sql = "SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY;\n" + sql
     return run(PSQL, env, input=sql, capture_output=True, text=True).stdout.strip()
 
 
@@ -79,6 +83,19 @@ FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
 WHERE n.nspname='public' AND c.relkind IN ('r','p') AND NOT EXISTS (
  SELECT 1 FROM pg_depend d WHERE d.classid='pg_class'::regclass
  AND d.objid=c.oid AND d.deptype='e')
+"""
+
+
+# A fresh Neon branch has provider-managed defaults for cloud_admin-created objects.
+# Match the complete ACL, including grant options and grantor. Any extra application
+# or PUBLIC grantee still blocks the import.
+UNEXPECTED_DEFAULT_ACLS = """
+SELECT 1 FROM pg_default_acl a
+ WHERE NOT (pg_get_userbyid(a.defaclrole) = 'cloud_admin'
+   AND a.defaclnamespace = 'public'::regnamespace
+   AND (a.defaclobjtype, a.defaclacl::text) IN (
+     ('S', '{neon_superuser=r*w*U*/cloud_admin}'),
+     ('r', '{neon_superuser=a*r*w*d*D*m*/cloud_admin}')))
 """
 
 
@@ -143,10 +160,10 @@ SELECT 'schema',nspname FROM pg_namespace WHERE nspname !~ '^pg_' ORDER BY nspna
 
         # Keep the target inaccessible to application traffic pending a separate
         # privilege review. Source policies can refer to the named NOLOGIN roles.
-        guard = """
+        guard = f"""
 SELECT pg_advisory_xact_lock(hashtext('fairbanks-initial-import'));
 DO $$ BEGIN
-IF EXISTS (SELECT FROM pg_default_acl) THEN
+IF EXISTS ({UNEXPECTED_DEFAULT_ACLS}) THEN
  RAISE EXCEPTION 'Unexpected default privileges in destination; review staging database first';
 END IF;
 IF current_database() <> 'fairbanks_staging'
