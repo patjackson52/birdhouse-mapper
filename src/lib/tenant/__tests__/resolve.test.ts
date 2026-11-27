@@ -56,6 +56,17 @@ describe('resolveTenant', () => {
   // Signal 0: Platform root
   // =========================================================================
 
+  it('pins the Pages staging host to the Fairbanks domain and rejects unknown hosts', async () => {
+    process.env.FAIRBANKS_STAGING_HOST = 'fairbanks-staging.pages.dev';
+    const client = createMockClient({});
+    expect(await resolveTenant('fairbanks-staging.pages.dev', '/', client)).toBeNull();
+    expect(client.eq).toHaveBeenCalledWith('domain', 'www.fairbankseagle.org');
+    expect(client.from).not.toHaveBeenCalledWith('orgs');
+    client.from.mockClear();
+    expect(await resolveTenant('unrelated.pages.dev', '/', client)).toBeNull();
+    expect(client.from).not.toHaveBeenCalled();
+  });
+
   describe('Signal 0: Platform root', () => {
     it('returns platform context when hostname exactly matches PLATFORM_DOMAIN', async () => {
       process.env.PLATFORM_DOMAIN = 'fieldmapper.org';

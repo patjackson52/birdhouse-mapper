@@ -1,0 +1,24 @@
+name: Fairbanks staging package checks
+on:
+  pull_request:
+    paths:
+      - 'deploy/**'
+      - 'scripts/migration/**'
+      - 'Dockerfile'
+      - '.github/workflows/fairbanks-staging-check.yml'
+permissions:
+  contents: read
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test deploy/pages/relay.test.mjs deploy/cloud-run/ingress.test.mjs
+      - run: python3 -m unittest discover -s scripts/migration -p 'test*.py'
+      - name: Build staging container with fixture public configuration
+        run: |
+          docker build --build-arg NEXT_PUBLIC_SUPABASE_URL=https://fixture.invalid --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY=fixture-public-key -t fairbanks-stage-check .

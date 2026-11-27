@@ -33,10 +33,15 @@ export async function resolveTenant(
   // Strip port from hostname for comparison (e.g. "localhost:3000" → "localhost")
   const hostnameWithoutPort = hostname.replace(/:\d+$/, '');
 
+  // On a staging deployment, resolve only the active mapping copied from
+  // production. Keep the actual Pages origin for redirects and session cookies.
+  const stagingHost = process.env.FAIRBANKS_STAGING_HOST;
+  if (stagingHost && hostnameWithoutPort !== stagingHost) return null;
+
   // Signal 0: Platform root — exact match on PLATFORM_DOMAIN with no subdomain
   // Skip on localhost — platform context doesn't make sense for local development
   // where subdomain-based org routing isn't available
-  if (platformDomain && hostnameWithoutPort === platformDomain && hostnameWithoutPort !== 'localhost') {
+  if (!stagingHost && platformDomain && hostnameWithoutPort === platformDomain && hostnameWithoutPort !== 'localhost') {
     return {
       orgId: null,
       orgSlug: null,
@@ -54,11 +59,11 @@ export async function resolveTenant(
     process.env.VERCEL_ENV === 'preview' ||
     process.env.VERCEL_ENV === 'development';
 
-  if (platformDomain && !hostnameWithoutPort.endsWith(platformDomain) && hostnameWithoutPort !== 'localhost' && !isVercelPreview) {
+  if (stagingHost || (platformDomain && !hostnameWithoutPort.endsWith(platformDomain) && hostnameWithoutPort !== 'localhost' && !isVercelPreview)) {
     const { data: domain } = await supabase
       .from('custom_domains')
       .select('org_id, property_id, orgs!custom_domains_org_id_fkey!inner(slug, is_active), properties!custom_domains_property_id_fkey(slug, is_active, deleted_at)')
-      .eq('domain', hostname)
+      .eq('domain', stagingHost ? 'www.fairbankseagle.org' : hostname)
       .eq('status', 'active')
       .eq('orgs.is_active', true)
       .single();

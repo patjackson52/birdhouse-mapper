@@ -19,6 +19,18 @@ describe('Vercel API client', () => {
     delete process.env.VERCEL_PROJECT_ID;
   });
 
+  it('blocks every Vercel integration on the Cloud Run deployment', async () => {
+    vi.stubEnv('K_SERVICE', 'staging');
+    try {
+      for (const operation of [addDomainToVercel, removeDomainFromVercel, checkDomainOnVercel]) {
+        await expect(operation('custom.example')).rejects.toThrow('disabled');
+      }
+      expect(mockFetch).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   describe('addDomainToVercel', () => {
     it('calls Vercel API with correct URL and body', async () => {
       mockFetch.mockResolvedValueOnce({

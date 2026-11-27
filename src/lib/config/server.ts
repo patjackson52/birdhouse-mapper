@@ -26,11 +26,14 @@ export const getConfig = unstable_cache(
     const supabase = createConfigClient();
 
     // Get the first org and its default property
-    const { data: org, error: orgError } = await supabase
+    const orgQuery = supabase
       .from('orgs')
       .select('name, pwa_name, tagline, logo_url, favicon_url, theme, setup_complete, default_property_id, map_display_config, communications_enabled')
-      .limit(1)
-      .single();
+      .limit(1);
+    // The clone can contain other tenants. Pin the public site configuration
+    // to Springbrook's organization from migration 012.
+    if (process.env.FAIRBANKS_STAGING_HOST) orgQuery.eq('id', 'ddfc4974-49e1-4c13-b535-c39364560709');
+    const { data: org, error: orgError } = await orgQuery.single();
 
     if (orgError || !org) {
       console.error('Failed to fetch org config:', orgError?.message);

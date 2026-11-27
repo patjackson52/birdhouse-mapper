@@ -1,6 +1,7 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse, type NextRequest } from 'next/server';
+import { getPublicOrigin } from '@/lib/domains/public-origin';
 import { resolveTenant } from '@/lib/tenant/resolve';
 
 export async function updateSession(request: NextRequest) {
@@ -32,6 +33,16 @@ export async function updateSession(request: NextRequest) {
   );
 
   const pathname = request.nextUrl.pathname;
+  const publicOrigin = getPublicOrigin(request);
+  if (!publicOrigin) return new NextResponse(null, { status: 404 });
+  // Next standalone may construct request.url using the container's loopback
+  // address. Redirects must use the validated browser-facing origin.
+  const publicURL = () => {
+    const url = new URL(publicOrigin);
+    url.pathname = pathname;
+    url.search = request.nextUrl.search;
+    return url;
+  };
 
   // --- Tenant resolution (Step 0) ---
   // Service-role client for tenant resolution (bypasses RLS on custom_domains)
@@ -68,7 +79,7 @@ export async function updateSession(request: NextRequest) {
 
     // Onboard requires auth
     if (isOnboard && !user) {
-      return NextResponse.redirect(new URL('/signup', request.url));
+      return NextResponse.redirect(new URL('/signup', publicOrigin));
     }
 
     // Authenticated user on root — route to org or onboard
@@ -84,6 +95,9 @@ export async function updateSession(request: NextRequest) {
 
       const org = (membership?.orgs as any);
       if (org?.slug) {
+        if (process.env.FAIRBANKS_STAGING_HOST) {
+          return NextResponse.redirect(new URL('/manage', publicOrigin));
+        }
         // Prefer the org's primary custom domain, fall back to platform subdomain
         const primaryDomain = org.custom_domains?.find((d: any) => d.is_primary)?.domain;
         if (primaryDomain) {
@@ -94,7 +108,7 @@ export async function updateSession(request: NextRequest) {
           new URL(`https://${org.slug}.${platformDomain}/manage`)
         );
       }
-      return NextResponse.redirect(new URL('/onboard', request.url));
+      return NextResponse.redirect(new URL('/onboard', publicOrigin));
     }
 
     // All other platform routes (/, /signup, /signin, /onboard with auth) — pass through
@@ -148,7 +162,7 @@ export async function updateSession(request: NextRequest) {
         let destination = data.destination_url;
         if (data.property_id && tenant?.orgId) {
           // Redirect to the property's landing page on the current host
-          const url = request.nextUrl.clone();
+          const url = publicURL();
           url.pathname = '/';
           url.search = '';
           destination = url.toString();
@@ -181,7 +195,7 @@ export async function updateSession(request: NextRequest) {
   // --- IA migration redirects ---
   const iaRedirect = getIaRedirect(pathname);
   if (iaRedirect) {
-    const url = request.nextUrl.clone();
+    const url = publicURL();
     url.pathname = iaRedirect;
     return NextResponse.redirect(url, 308);
   }
@@ -216,7 +230,7 @@ export async function updateSession(request: NextRequest) {
         });
       } else {
         // Redirect to setup
-        const url = request.nextUrl.clone();
+        const url = publicURL();
         url.pathname = '/setup';
         return NextResponse.redirect(url);
       }
@@ -250,7 +264,7 @@ export async function updateSession(request: NextRequest) {
   }
 
   if (!user) {
-    const url = request.nextUrl.clone();
+    const url = publicURL();
     url.pathname = '/login';
     url.searchParams.set('redirect', pathname);
     return NextResponse.redirect(url);
@@ -281,7 +295,7 @@ export async function updateSession(request: NextRequest) {
     }
 
     await supabase.auth.signOut();
-    const url = request.nextUrl.clone();
+    const url = publicURL();
     url.pathname = '/session-expired';
     if (convertible) url.searchParams.set('convertible', 'true');
     return NextResponse.redirect(url);
@@ -289,7 +303,7 @@ export async function updateSession(request: NextRequest) {
 
   // Temp users cannot access admin routes
   if (profile?.is_temporary && (pathname.startsWith('/admin') || pathname.startsWith('/org') || /^\/p\/[^/]+\/admin/.test(pathname))) {
-    const url = request.nextUrl.clone();
+    const url = publicURL();
     url.pathname = '/manage';
     return NextResponse.redirect(url);
   }
@@ -297,7 +311,7 @@ export async function updateSession(request: NextRequest) {
   // Platform admin routes: only is_platform_admin users
   if (pathname.startsWith('/platform')) {
     if (!profile?.is_platform_admin) {
-      const url = request.nextUrl.clone();
+      const url = publicURL();
       url.pathname = '/';
       return NextResponse.redirect(url);
     }
@@ -325,7 +339,7 @@ export async function updateSession(request: NextRequest) {
       isAdmin = (data?.length ?? 0) > 0;
     }
     if (!isAdmin) {
-      const url = request.nextUrl.clone();
+      const url = publicURL();
       url.pathname = '/manage';
       return NextResponse.redirect(url);
     }
@@ -341,7 +355,7 @@ export async function updateSession(request: NextRequest) {
 
     const defaultPropSlug = tenant.propertySlug || (org?.properties as any)?.[0]?.slug;
     if (defaultPropSlug) {
-      const url = request.nextUrl.clone();
+      const url = publicURL();
       const manageMap: Record<string, string> = {
         '/manage': `/p/${defaultPropSlug}`,
         '/manage/add': `/p/${defaultPropSlug}/add`,

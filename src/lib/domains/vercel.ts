@@ -1,3 +1,5 @@
+import { usesPagesIngress } from './public-origin';
+
 const VERCEL_API = 'https://api.vercel.com';
 
 function vercelHeaders() {
@@ -8,6 +10,7 @@ function vercelHeaders() {
 }
 
 function projectId() {
+  if (usesPagesIngress()) throw new Error('Vercel domain management is disabled on the Pages deployment');
   const id = process.env.VERCEL_PROJECT_ID;
   if (!id) throw new Error('VERCEL_PROJECT_ID is not set');
   return id;

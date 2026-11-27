@@ -1,11 +1,13 @@
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
+import { callbackDestination, getPublicOrigin, usesPagesIngress } from '@/lib/domains/public-origin';
 import type { CookieOptions } from '@supabase/ssr';
 
 export async function GET(request: Request) {
   const requestUrl = new URL(request.url);
-  const { origin } = requestUrl;
+  const origin = getPublicOrigin(request);
+  if (!origin) return new Response('Unknown site', { status: 404 });
   const code = requestUrl.searchParams.get('code');
   const context = requestUrl.searchParams.get('context');
   const next = requestUrl.searchParams.get('next') ?? '/manage';
@@ -92,11 +94,11 @@ export async function GET(request: Request) {
 
           const org = (membership?.orgs as any);
           if (org?.slug) {
-            const requestHost = new URL(request.url).hostname;
+            const requestHost = new URL(origin).hostname;
             // On localhost or Vercel preview, stay on the same origin —
             // subdomain/custom domain URLs won't point to the preview deployment
             const isPreviewOrLocal =
-              requestHost === 'localhost' ||
+              usesPagesIngress() || requestHost === 'localhost' ||
               process.env.VERCEL_ENV === 'preview' ||
               process.env.VERCEL_ENV === 'development' ||
               (requestHost.endsWith('.vercel.app') && requestHost !== process.env.PLATFORM_DOMAIN);
@@ -119,7 +121,7 @@ export async function GET(request: Request) {
       }
 
       // Existing behavior — redirect to next (default /manage)
-      return NextResponse.redirect(new URL(next, origin));
+      return NextResponse.redirect(callbackDestination(next, origin));
     }
   }
 
