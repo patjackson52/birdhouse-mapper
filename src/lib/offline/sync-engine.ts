@@ -24,8 +24,8 @@ function sameJson(a:unknown,b:unknown):boolean {
 
 /** A lost acknowledgement can be retried only when the existing RLS-visible
  * row has exactly this queued identity, scope, and provided values. */
-async function matchingInsert(supabase:SupabaseClient,mutation:MutationRecord):Promise<boolean> {
-  let query=supabase.from(mutation.table).select('*');
+async function matchingInsert(db:OfflineDatabase,supabase:SupabaseClient,mutation:MutationRecord):Promise<boolean> {
+  let query=supabase.from(mutation.table).select<string,Record<string,unknown>>(mutation.table==='properties'?OFFLINE_PROPERTY_COLUMNS:'*');
   if (typeof mutation.payload.id==='string' && mutation.payload.id===mutation.record_id) {
     query=query.eq('id',mutation.record_id);
   } else if (['item_entities','update_entities'].includes(mutation.table)) {
@@ -36,7 +36,9 @@ async function matchingInsert(supabase:SupabaseClient,mutation:MutationRecord):P
   if (mutation.table!=='orgs') query=query.eq('org_id',mutation.org_id);
   if (['items','item_updates','photos','location_history'].includes(mutation.table)) query=query.eq('property_id',mutation.property_id);
   const {data,error}=await query.maybeSingle();
-  return !error && !!data && Object.entries(mutation.payload).every(([k,v])=>sameJson(v,data[k]));
+  const matches=!error && !!data && Object.entries(mutation.payload).every(([k,v])=>sameJson(v,data[k]));
+  if(matches)await acceptCanonical(db,mutation,data as Record<string,unknown>);
+  return matches;
 }
 
 interface SyncResult {
@@ -225,15 +227,38 @@ async function executeMutation(
   return db.accountBound && photoBlobs.length ? null : executeRowMutation(db,supabase,mutation);
 }
 
+/** Install the server-returned row while retaining newer queued field edits.
+ * Public snapshots never call this path. The exact account client performed
+ * this RLS-authorized write and its canonical representation is the authority.
+ */
+async function acceptCanonical(db:OfflineDatabase,mutation:MutationRecord,row:Record<string,unknown>) {
+  if(!db.accountBound || !await actorMatches(db) || !db.tables.some(t=>t.name===mutation.table))return;
+  // Relationship queues use composite identities and may receive a generated
+  // ID; their local schema is reconciled separately from canonical item rows.
+  if(['item_entities','update_entities'].includes(mutation.table))return;
+  if(row.id!==mutation.record_id)throw new Error('Canonical record identity changed');
+  if(mutation.table!=='orgs' && row.org_id!==mutation.org_id)throw new Error('Canonical tenant changed');
+  if(['items','item_updates','photos','location_history'].includes(mutation.table)&&row.property_id!==mutation.property_id)
+    throw new Error('Canonical property changed');
+  const table=db.table(mutation.table);
+  await db.transaction('rw',table,db.mutation_queue,async()=>{
+    const later=(await getUnsettledMutations(db)).filter(m=>m.id!==mutation.id&&m.table===mutation.table&&m.record_id===mutation.record_id&&m.created_at>mutation.created_at);
+    // A later pending delete/insert owns the local record's presence.
+    if(later.some(m=>m.operation!=='update'))return;
+    await table.put(Object.assign({...row,_synced_at:new Date().toISOString()},...later.map(m=>m.payload)));
+  });
+}
+
 async function executeRowMutation(db:OfflineDatabase,supabase:SupabaseClient,mutation:MutationRecord):Promise<string|null> {
   switch (mutation.operation) {
     case 'insert': {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from(mutation.table)
         .insert(mutation.payload)
-        .select()
+        .select<string,Record<string,unknown>>(db.accountBound && mutation.table==='properties'?OFFLINE_PROPERTY_COLUMNS:'*')
         .single();
-      if (error && db.accountBound && error.code==='23505' && await matchingInsert(supabase,mutation)) return null;
+      if (error && db.accountBound && error.code==='23505' && await matchingInsert(db,supabase,mutation)) return null;
+      if(!error&&data)await acceptCanonical(db,mutation,data as Record<string,unknown>);
       return error ? error.message : null;
     }
     case 'update': {
@@ -245,8 +270,11 @@ async function executeRowMutation(db:OfflineDatabase,supabase:SupabaseClient,mut
         if (['items','item_updates','photos','location_history'].includes(mutation.table))
           operation=operation.eq('org_id',mutation.org_id).eq('property_id',mutation.property_id);
         else if (!['orgs'].includes(mutation.table)) operation=operation.eq('org_id',mutation.org_id);
-        const {data,error}=await operation.select('id');
-        return error ? error.message : Array.isArray(data) && data.length===1 ? null : 'Update was not permitted or the record is unavailable';
+        const {data,error}=await operation.select<string,Record<string,unknown>>(mutation.table==='properties'?OFFLINE_PROPERTY_COLUMNS:'*');
+        if(error)return error.message;
+        if(!Array.isArray(data)||data.length!==1)return 'Update was not permitted or the record is unavailable';
+        await acceptCanonical(db,mutation,data[0] as Record<string,unknown>);
+        return null;
       }
       const {error}=await operation;
       return error ? error.message : null;
