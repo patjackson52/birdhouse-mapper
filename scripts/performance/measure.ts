@@ -50,6 +50,9 @@ const options = Object.fromEntries(process.argv.slice(2).map((arg) => arg.split(
 const scenario = options.scenario as Scenario;
 const profile = options.profile;
 const appCold = options.infra === 'app-cold-db-active';
+// Repeated fresh/revisit reads may share one proven idle backend episode.
+// They are not independent wake trials, and public readiness criteria stay fixed.
+const preparedAsleep = options.infra === 'prepared-asleep';
 const cold = options.infra === 'cold' || appCold;
 const runs = Number(options.runs || (cold ? 1 : 5));
 const cachePair = options.pair !== 'no';
@@ -66,7 +69,7 @@ function configuration(): Config {
     !['production', 'migration', 'experiment', 'fixture', 'update-cache'].includes(c.target) ||
     !scenarios.includes(scenario) ||
     !['desktop', 'mobile4g'].includes(profile) ||
-    !['warm', 'cold', 'app-cold-db-active', 'primer'].includes(options.infra) ||
+    !['warm', 'cold', 'app-cold-db-active', 'primer', 'prepared-asleep'].includes(options.infra) ||
     !Number.isInteger(runs) ||
     runs < 1 ||
     runs > 50 ||
@@ -83,6 +86,9 @@ function configuration(): Config {
   const u = new URL(c.origin);
   if (u.origin !== c.origin || u.username || u.password) throw Error('origin');
   assertBrowserScope(c, scenario);
+  if (preparedAsleep && (c.target !== 'update-cache' || c.series !== 'update-cache-final' ||
+      !['landing','direct-map'].includes(scenario) || !Number.isInteger(Number(options.trial)) || Number(options.trial) < 1 ||
+      !process.env.PERF_COLD_PROOF_FILE)) throw Error('shared asleep backend episode requires scoped provider proof');
   if (c.publicCriterion && (c.publicCriterion !== 'current-fields-v1' || !c.expectedProperty ||
       !['fixture','update-cache'].includes(c.target) || !['landing','direct-map'].includes(scenario) ||
       (scenario === 'landing' && options.visualCriterion !== 'lcp-paint-v1') || fs.statSync(filename).mode & 0o077))
@@ -129,7 +135,7 @@ function configuration(): Config {
 }
 
 function coldProof(config: Config) {
-  if (!cold) return null;
+  if (!cold && !preparedAsleep) return null;
   const p = JSON.parse(fs.readFileSync(process.env.PERF_COLD_PROOF_FILE!, 'utf8'));
   const measured = Date.parse(p.observedAtUtc);
   if (
@@ -486,6 +492,7 @@ async function main() {
             profile,
             scenario,
             infra: options.infra,
+            ...(preparedAsleep ? { backendEpisode: 'shared-natural-idle-prepared-reads', independentWakeTrial: false } : {}),
             cache,
             pairIndex: i,
             chromium: browser.version(),
