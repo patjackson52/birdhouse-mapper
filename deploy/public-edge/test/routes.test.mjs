@@ -331,3 +331,44 @@ test("browser icon is inline, and explicit favicon reads require no bindings or 
   assert.equal(head.headers.get("cache-control"), "no-store");
   assert.equal(fetch.mock.calls.length, 0);
 });
+
+test("only an exact setup flag can re-enter published landing and map without a session", async (t) => {
+  const e = env();
+  e.DB.seed(input());
+  let relays = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    relays++;
+    return new Response("full application", {
+      headers: { "content-type": "text/html" },
+    });
+  });
+  for (const path of ["/", "/map"]) {
+    const publicPage = await dispatch(
+      req(path, { headers: { cookie: "setup_done=true" } }),
+      e,
+      context,
+    );
+    assert.match(await publicPage.text(), /href="\/login"/);
+  }
+  assert.equal(relays, 0);
+  for (const cookie of [
+    "",
+    "setup_done=true;",
+    "setup_done=true; setup_done=true",
+    "setup_done=true; fm_full_app=1",
+    "setup_done=true; sb-session=x",
+    "setup_done=false",
+    "setup_done=TRUE",
+    "foo=setup_done=true",
+    "setup_done=%74rue",
+    "setup_done=true,other=x",
+  ]) {
+    assert.equal(
+      await (
+        await dispatch(req("/", { headers: { cookie } }), e, context)
+      ).text(),
+      "full application",
+    );
+  }
+  assert.equal(relays, 10);
+});

@@ -28,11 +28,15 @@ function result(
 ) {
   return new Response(body, { status, headers: { ...headers, ...extra } });
 }
-function privateRequest(r: Request) {
+function privateRequest(r: Request, allowSetupMarker = false) {
+  const cookie = r.headers.get("cookie");
+  // Only this exact non-identifying middleware flag can share a public document.
+  // Do not parse alternatives, duplicates, encoded values or another cookie.
+  if (cookie !== null && !(allowSetupMarker && cookie === "setup_done=true"))
+    return true;
   return (
     !["GET", "HEAD"].includes(r.method) ||
     [
-      "cookie",
       "authorization",
       "next-action",
       "rsc",
@@ -318,7 +322,7 @@ export async function dispatch(
   }
   if (path.startsWith("/_edge/asset/")) {
     const id = path.slice("/_edge/asset/".length);
-    if (!opaque.test(id) || url.search || privateRequest(req))
+    if (!opaque.test(id) || url.search || privateRequest(req, true))
       return result(404);
     const lookup = async () =>
       (await current(env))?.media.find((m) => m.id === id);
@@ -352,7 +356,11 @@ export async function dispatch(
     );
     return response;
   }
-  if (url.search || privateRequest(req) || (path !== "/" && path !== "/map"))
+  if (
+    url.search ||
+    privateRequest(req, true) ||
+    (path !== "/" && path !== "/map")
+  )
     return next(req, env);
   const data = await current(env);
   if (!data) return result(404);
