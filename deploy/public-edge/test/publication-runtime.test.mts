@@ -5,7 +5,7 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { input, id } from './fixtures.mjs';
+import { input, id, mediaId } from './fixtures.mjs';
 import { assets } from '../dist/manifest.mts';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const origin='https://fixture.invalid',secret='F'.repeat(40);
@@ -13,14 +13,23 @@ const pause=(ms:number)=>new Promise(r=>setTimeout(r,ms));
 async function eventually(check:()=>Promise<boolean>){for(let i=0;i<100;i++){if(await check())return;await pause(100);}throw Error('Runtime publication did not settle');}
 it('recovers durable publication, misses and real hibernating sockets without a read-triggered SQL refresh',async()=>{
  await build({entryPoints:[root+'/src/entry.ts'],bundle:true,format:'esm',platform:'browser',external:['cloudflare:workers','node:*'],outfile:root+'/dist/test-worker.mjs'});
- let sourceReads=0,failSource=0,rev=1;const snapshot=input();
+ let sourceReads=0,failSource=0,rev=1,encoderCalls=0,encoderRedirects=1,foreignCalls=0;const snapshot=input();
  const pg=(name:string,oid:number,value:string)=>Response.json({fields:[{name,dataTypeID:oid}],rows:[[value]]});
  const mf=new Miniflare(convertV4MiniflareOptions({name:'publication-fixture',unsafeInspectDurableObjects:true,cf:false,modules:true,scriptPath:root+'/dist/test-worker.mjs',compatibilityFlags:['nodejs_compat'],compatibilityDate:'2026-11-28',
   durableObjects:{DIRECTORY:{className:'SiteDirectory',useSQLite:true},PROPERTIES:{className:'PropertyPublication',useSQLite:true}},r2Buckets:['MEDIA'],
   bindings:{PUBLICATION_TESTS_ENABLED:'true',PUBLIC_HOST:'fixture.invalid',CLOUD_RUN_ORIGIN:'https://web-fixture.run.app',COMPAT_API_URL:'https://api-fixture.run.app',PUBLIC_ANON_KEY:'fixture',EDGE_FENCE_SECRET:secret,PAGES_ORIGIN_SECRET:'P'.repeat(40),EDGE_DATABASE_URL:'postgresql://fixture:fixture@fixture.neon.tech/test'},
   serviceBindings:{ASSETS:async(req:Request)=>{const path=new URL(req.url).pathname;return Object.values(assets).includes(path as never)?new Response(readFileSync(root+'/dist/static'+path),{headers:{'content-type':path.endsWith('.js')?'text/javascript':'text/css'}}):new Response(null,{status:404});}},
   outboundService:async(req:Request)=>{
-   if(!new URL(req.url).hostname.endsWith('.neon.tech'))return new Response(null,{status:503});
+   if(new URL(req.url).origin==='https://web-fixture.run.app'){
+    encoderCalls++;
+    if(encoderRedirects-->0)return new Response(null,{status:302,headers:{location:'https://unapproved.invalid/encoder'}});
+    // Reaching this actual outbound handler proves Request construction succeeded.
+    const bytes=Buffer.from('UklGRjIAAABXRUJQVlA4ICYAAABQAQCdASoBAAEAAUAmJQBOgCgAAP7tBy+hXrL76bH69Utcm4AAAA==','base64');
+    const uploaded=await mf.dispatchFetch(origin+'/_edge/media/'+mediaId,{method:'POST',headers:{authorization:'Bearer '+secret,'content-type':'image/webp'},body:bytes});
+    expect(uploaded.status).toBe(204);
+    return Response.json({stored:1,skipped:0,failed:0});
+   }
+   if(!new URL(req.url).hostname.endsWith('.neon.tech')){foreignCalls++;return new Response(null,{status:503});}
    const payload=await req.json() as {query:string};
    if(payload.query.includes('register_intent')||payload.query.includes('close_intents'))return pg('ok',16,'t');
    if(payload.query.includes('capture_publication')){sourceReads++;if(failSource-->0)return new Response(null,{status:503});return pg('publication',3802,JSON.stringify({revision:String(rev),snapshot,geometry:[],redirects:[],openIntents:0}));}
@@ -74,6 +83,16 @@ it('recovers durable publication, misses and real hibernating sockets without a 
   await mf.unsafeEvictDurableObject('publication-fixture','PropertyPublication',{name:id,webSockets:'hibernate'});
   await call('/_edge/publish');await eventually(async()=>!!(await current())?.publishedAt);
   expect((await current())!.revision).toBe(String(rev));
+  // Exercise real Worker fetch construction on the previously untested media
+  // path. Browser/Node redirect:error is valid; workerd requires manual.
+  async function mediaChange(present:boolean){const ticket=crypto.randomUUID();await call('/_edge/fence',ticket,'begin');rev++;snapshot.media=present?[{id:mediaId,contentType:'image/webp'}]:[];snapshot.landing.heroMediaId=present?mediaId:'';await call('/_edge/fence',ticket,'end');await eventually(async()=>(await current())?.revision===String(rev));}
+  await mediaChange(true);expect(encoderCalls).toBe(2);expect(foreignCalls).toBe(0);
+  expect((await mf.dispatchFetch(origin+'/_edge/asset/'+mediaId)).status).toBe(200);
+  await mediaChange(false);
+  const mediaBucket=await mf.getR2Bucket('MEDIA');await eventually(async()=>!(await mediaBucket.head('edge-projected/'+mediaId)));
+  expect((await mf.dispatchFetch(origin+'/_edge/asset/'+mediaId)).status).toBe(410);
+  await mediaChange(true);expect(encoderCalls).toBe(3);expect(foreignCalls).toBe(0);
+  expect((await mf.dispatchFetch(origin+'/_edge/asset/'+mediaId)).status).toBe(200);
   ws.close();
   // A genuinely new browser arriving while publication is closed receives a
   // neutral shell and catches up automatically; no reload/manual cache clear.

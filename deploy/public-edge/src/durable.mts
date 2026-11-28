@@ -86,11 +86,14 @@ export class PropertyPublication extends DurableObject<Env>{
 export class SiteDirectory extends DurableObject<Env>{
  private running:Promise<void>|null=null;
  private incarnation=crypto.randomUUID();
+ private cleaning:Promise<void>|null=null;
  constructor(ctx:DurableObjectState,env:Env){super(ctx,env);ctx.blockConcurrencyWhile(async()=>{
   ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS binding(id INTEGER PRIMARY KEY CHECK(id=1), property TEXT, epoch INTEGER NOT NULL DEFAULT 0, source_revision TEXT NOT NULL DEFAULT \'0\', blocked INTEGER NOT NULL DEFAULT 1, warm_after INTEGER NOT NULL DEFAULT 0)');
   ctx.storage.sql.exec('INSERT OR IGNORE INTO binding(id) VALUES(1)');
   ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS jobs(nonce TEXT PRIMARY KEY,deadline INTEGER NOT NULL,ready INTEGER NOT NULL DEFAULT 0)');
   ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS faults(stage TEXT PRIMARY KEY)');
+  ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS recovery(id INTEGER PRIMARY KEY CHECK(id=1),failures INTEGER NOT NULL DEFAULT 0,phase TEXT NOT NULL DEFAULT 'idle',attempted_at INTEGER NOT NULL DEFAULT 0,last_http INTEGER,media_failed INTEGER)");
+  ctx.storage.sql.exec('INSERT OR IGNORE INTO recovery(id) VALUES(1)');
   ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS media_cleanup(id TEXT PRIMARY KEY)');
   ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS receipts(nonce TEXT PRIMARY KEY, revision TEXT NOT NULL, ready_at INTEGER, published_at INTEGER, completed_at INTEGER NOT NULL)');
   ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS preparation(id INTEGER PRIMARY KEY CHECK(id=1), media TEXT)');
@@ -102,13 +105,21 @@ export class SiteDirectory extends DurableObject<Env>{
  private async schedule(){const jobs=this.ctx.storage.sql.exec<Job>('SELECT * FROM jobs').toArray();
   if(!jobs.length){if(this.ctx.storage.sql.exec('SELECT id FROM media_cleanup LIMIT 1').toArray().length)await this.ctx.storage.setAlarm(Date.now()+1000);else await this.ctx.storage.deleteAlarm();return;}
   await this.ctx.storage.setAlarm(Math.min(...jobs.map(j=>j.ready?Date.now()+100:j.deadline+50)));}
- private async cleanupMedia(){if(this.state().blocked)return;
-  const state=this.state(),view=state.property?await this.property(state.property).view():null;
-  const approved=new Set(view?(JSON.parse(view.snapshotJson) as Snapshot).media.map(m=>m.id):[]);
-  for(const row of this.ctx.storage.sql.exec<{id:string}>('SELECT id FROM media_cleanup').toArray()){
-   if(!approved.has(row.id))await this.env.MEDIA.delete('edge-projected/'+row.id);
-   this.ctx.storage.sql.exec('DELETE FROM media_cleanup WHERE id=?',row.id);
-  }
+ private phase(value:string){this.ctx.storage.sql.exec('UPDATE recovery SET phase=?,attempted_at=? WHERE id=1',value,Date.now());}
+ private cleanupMedia():Promise<void>{
+  if(this.cleaning)return this.cleaning;
+  if(this.state().blocked)return Promise.resolve();
+  this.cleaning=(async()=>{
+   const state=this.state(),view=state.property?await this.property(state.property).view():null;
+   const approved=new Set(view?(JSON.parse(view.snapshotJson) as Snapshot).media.map(m=>m.id):[]);
+   for(const row of this.ctx.storage.sql.exec<{id:string}>('SELECT id FROM media_cleanup').toArray()){
+    // A new writer closes the gate before waiting for an in-flight delete.
+    // Its database mutation cannot start until that delete has settled.
+    const latest=this.state();if(latest.blocked||latest.source_revision!==state.source_revision)return;
+    if(!approved.has(row.id))await this.env.MEDIA.delete('edge-projected/'+row.id);
+    this.ctx.storage.sql.exec('DELETE FROM media_cleanup WHERE id=?',row.id);
+   }
+  })().finally(()=>{this.cleaning=null;});return this.cleaning;
  }
  private changed(type='binding'){notify(this.ctx,{type,binding:this.binding(),pending:!!this.state().blocked});}
  async begin(nonce:string){
@@ -119,6 +130,7 @@ export class SiteDirectory extends DurableObject<Env>{
   const deadline=existing?.deadline??Date.now()+120000;
   this.ctx.storage.transactionSync(()=>{this.ctx.storage.sql.exec('INSERT OR IGNORE INTO jobs(nonce,deadline) VALUES(?,?)',nonce,deadline);this.ctx.storage.sql.exec('UPDATE binding SET blocked=1 WHERE id=1');});
   await this.schedule();this.changed('pending');
+  if(this.cleaning)await this.cleaning.catch(()=>{});
   const sql=this.sql();const rows=await sql`SELECT edge.register_intent(${nonce}::uuid,${deadline}::bigint) ok`;
   if(rows[0]?.ok!==true)throw Error('Intent registration rejected');
  }
@@ -129,9 +141,9 @@ export class SiteDirectory extends DurableObject<Env>{
  }
  async end(nonce:string){
   if(!uuid.test(nonce))throw Error('Invalid intent');
-  // Persist ready BEFORE the external call. Alarm and fast path share the job.
+  // Persist completion and schedule the durable alarm before acknowledging.
   this.ctx.storage.sql.exec('UPDATE jobs SET ready=1 WHERE nonce=?',nonce);
-  await this.schedule();this.ctx.waitUntil(this.run());
+  await this.schedule();
  }
  async bootstrap(){
   // Initial generation is also a durable job. No read path invokes this method.
@@ -140,13 +152,16 @@ export class SiteDirectory extends DurableObject<Env>{
  async testFault(stage:string){if(this.env.PUBLICATION_TESTS_ENABLED!=='true')throw Error('Test controls disabled');if(stage==='after-commit'){this.ctx.storage.sql.exec('INSERT OR IGNORE INTO faults VALUES(?)',stage);return;}const property=this.state().property;if(!property)throw Error('No public property');await this.property(property).testFault(stage);}
  private async publish(){
   const jobs=this.ctx.storage.sql.exec<Job>('SELECT * FROM jobs').toArray();
-  if(!jobs.length){await this.cleanupMedia();await this.schedule();return;}
+  if(!jobs.length){await this.cleanupMedia();await this.schedule();this.ctx.storage.sql.exec("UPDATE recovery SET failures=0,phase='idle' WHERE id=1");return;}
   const waiting=jobs.filter(j=>!j.ready&&j.deadline>Date.now());
-  if(waiting.length){await this.ctx.storage.setAlarm(Math.min(...waiting.map(j=>j.deadline))+50);return;}
+  if(waiting.length){this.phase('waiting-writer');await this.ctx.storage.setAlarm(Math.min(...waiting.map(j=>j.deadline))+50);return;}
+  this.phase('close-intents');
   const sql=this.sql();const closed=await sql`SELECT edge.close_intents(${jobs.map(j=>j.nonce)}::uuid[],${jobs.map(j=>j.deadline)}::bigint[],${jobs.map(j=>!!j.ready)}::boolean[]) ok`;if(closed[0]?.ok!==true)throw Error('Lease was renewed');
   if(this.ctx.storage.sql.exec("DELETE FROM faults WHERE stage='after-commit' RETURNING stage").toArray().length)throw Error('Injected postcommit failure');
+  this.phase('capture');
   const rows=await sql`SELECT edge.capture_publication() publication`;
   const raw=rows[0]?.publication;
+  this.phase('projection');
   const prepared=await prepare(raw);const rev=revision(raw?.revision);
   if(BigInt(rev)<BigInt(this.state().source_revision))throw Error('Older publication');
   const prior=this.binding();const priorView=prior.property?await this.property(prior.property).view():null;
@@ -154,14 +169,24 @@ export class SiteDirectory extends DurableObject<Env>{
   let phases:Pointer|null=null;
   if(prepared){
    this.ctx.storage.sql.exec('INSERT OR REPLACE INTO preparation VALUES(1,?)',canonical(prepared.snapshot.media.map(m=>m.id)));
+   this.phase('media-check');
    const missing=await Promise.all(prepared.snapshot.media.map(async m=>(await this.env.MEDIA.head('edge-projected/'+m.id))?null:m.id));
    if(missing.some(Boolean)){
-    const response=await fetch(this.env.CLOUD_RUN_ORIGIN+'/api/public-media',{method:'POST',redirect:'error',cache:'no-store',headers:{'x-forwarded-host':this.env.PUBLIC_HOST,'x-forwarded-proto':'https','x-fieldmapper-origin-secret':this.env.PAGES_ORIGIN_SECRET,'x-public-publisher':this.env.EDGE_FENCE_SECRET},signal:AbortSignal.timeout(90000)});
-    if(!response.ok)throw Error('Media preparation failed');await response.body?.cancel();
+    this.phase('encode');
+    // Workers reject redirect:error; manual also prevents forwarding publisher secrets to redirects.
+    // https://developers.cloudflare.com/workers/runtime-apis/request/
+    const response=await fetch(this.env.CLOUD_RUN_ORIGIN+'/api/public-media',{method:'POST',redirect:'manual',cache:'no-store',headers:{'user-agent':'Fairbanks-Publication/1.0','x-forwarded-host':this.env.PUBLIC_HOST,'x-forwarded-proto':'https','x-fieldmapper-origin-secret':this.env.PAGES_ORIGIN_SECRET,'x-public-publisher':this.env.EDGE_FENCE_SECRET},signal:AbortSignal.timeout(90000)});
+    this.ctx.storage.sql.exec('UPDATE recovery SET last_http=? WHERE id=1',response.status);
+    if(!response.ok){await response.body?.cancel();throw Error('Media preparation failed');}
+    const counts=await response.json() as {failed?:unknown};
+    this.ctx.storage.sql.exec('UPDATE recovery SET media_failed=? WHERE id=1',typeof counts.failed==='number'?counts.failed:null);
+    this.phase('media-verify');
     for(const m of prepared.snapshot.media)if(!(await this.env.MEDIA.head('edge-projected/'+m.id)))throw Error('Missing durable media');
    }
+   this.phase('body-and-pointer');
    phases=await this.property(prepared.property).install(JSON.stringify(prepared));
   }
+  this.phase('binding');
   const previous=this.binding(),destination=prepared?.property??null;
   // Retire an old property's origin bodies before announcing its replacement.
   if(previous.property&&previous.property!==destination)await this.property(previous.property).withdraw(rev);
@@ -176,9 +201,10 @@ export class SiteDirectory extends DurableObject<Env>{
    this.ctx.storage.sql.exec('DELETE FROM preparation');
   });
   await this.ctx.storage.sync();this.changed();
-  await this.cleanupMedia();await this.schedule();
+  this.phase('cleanup');await this.cleanupMedia();await this.schedule();
+  this.ctx.storage.sql.exec("UPDATE recovery SET failures=0,phase='idle' WHERE id=1");
  }
- private run(){if(!this.running)this.running=this.publish().catch(async()=>{await this.ctx.storage.setAlarm(Date.now()+2000);}).finally(()=>{this.running=null;});return this.running;}
+ private run(){if(!this.running)this.running=this.publish().catch(async()=>{const failure=this.ctx.storage.sql.exec<{failures:number}>('UPDATE recovery SET failures=failures+1 WHERE id=1 RETURNING failures').one().failures;await this.ctx.storage.setAlarm(Date.now()+Math.min(60000,2000*2**Math.min(5,failure-1)));}).finally(()=>{this.running=null;});return this.running;}
  async alarm(){await this.run();}
  async current():Promise<(Pointer&{binding:Binding})|null>{const s=this.state();if(s.blocked)throw Error('Publication pending');if(!s.property)return null;
   const pointer:Pointer|null=await this.property(s.property).current();const after=this.state();if(after.blocked||after.epoch!==s.epoch||after.source_revision!==s.source_revision)throw Error('Binding changed');return pointer?{...pointer,binding:this.binding()}:null;}
@@ -190,7 +216,7 @@ export class SiteDirectory extends DurableObject<Env>{
  async media(id:string){const p=await this.current();if(!p)return false;const allowed=await this.property(p.property).hasMedia(id);const after=await this.current();return allowed&&after?.revision===p.revision&&after.binding.epoch===p.binding.epoch;}
  preparedMedia(id:string):boolean{const row=this.ctx.storage.sql.exec<{media:string}>('SELECT media FROM preparation WHERE id=1').toArray()[0];return row?JSON.parse(row.media).includes(id):false;}
  claimWarm(){const state=this.state();if(state.warm_after>Date.now())return false;this.ctx.storage.sql.exec('UPDATE binding SET warm_after=? WHERE id=1',Date.now()+60000);return true;}
- async diagnostics():Promise<{serverNow:number;incarnation:string;binding:Binding;pending:boolean;jobs:number;property:PropertyDiagnostics|null}>{const binding=this.binding();return {serverNow:Date.now(),incarnation:this.incarnation,binding,pending:!!this.state().blocked,jobs:this.ctx.storage.sql.exec<{n:number}>('SELECT count(*) n FROM jobs').one().n,property:binding.property?await this.property(binding.property).diagnostics():null};}
+ async diagnostics():Promise<{serverNow:number;incarnation:string;binding:Binding;pending:boolean;jobs:number;property:PropertyDiagnostics|null;recovery:{failures:number;phase:string;attempted_at:number;last_http:number|null;media_failed:number|null};waitingJobs:number;earliestLeaseDeadlineMs:number|null}>{const binding=this.binding();return {serverNow:Date.now(),incarnation:this.incarnation,binding,pending:!!this.state().blocked,jobs:this.ctx.storage.sql.exec<{n:number}>('SELECT count(*) n FROM jobs').one().n,property:binding.property?await this.property(binding.property).diagnostics():null,recovery:this.ctx.storage.sql.exec<{failures:number;phase:string;attempted_at:number;last_http:number|null;media_failed:number|null}>('SELECT failures,phase,attempted_at,last_http,media_failed FROM recovery WHERE id=1').one(),waitingJobs:this.ctx.storage.sql.exec<{n:number}>('SELECT count(*) n FROM jobs WHERE ready=0').one().n,earliestLeaseDeadlineMs:this.ctx.storage.sql.exec<{deadline:number|null}>('SELECT min(deadline) deadline FROM jobs WHERE ready=0').one().deadline};}
  async fetch(request:Request){const u=new URL(request.url);if(request.headers.get('upgrade')?.toLowerCase()!=='websocket')return json(null,404);
   if(u.pathname==='/property-socket'){const s=this.state();if(s.blocked||!s.property)return json({pending:!!s.blocked},503);return this.property(s.property).fetch(new Request('https://property.invalid/socket'+u.search,request));}
   return socket(this.ctx,{last:u.searchParams.get('last')??''},{type:'binding',binding:this.binding(),pending:!!this.state().blocked});}
