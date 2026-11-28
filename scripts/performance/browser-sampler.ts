@@ -11,10 +11,11 @@
     | 'mapReady'
     | 'member';
   type Clock = Partial<Record<Marker, number>>;
-  type Settings = { expected: number; member: string; headline: string; visual: string; nav: string };
+  type VisualPaint = { supported: boolean; matchedPrimary: boolean; positiveRenderTime: boolean };
+  type Settings = { expected: number; member: string; headline: string; visual: string; nav: string; visualCriterion?: string };
   const w = window as unknown as Window & {
     __perfSettings: Settings;
-    __perfRead: () => { marks: Clock; markerCount: number; tileCoverage: number; path: string };
+    __perfRead: () => { marks: Clock; markerCount: number; tileCoverage: number; path: string; visualPaint?: VisualPaint };
     __perfReset: () => void;
   };
   const settings = w.__perfSettings;
@@ -22,6 +23,22 @@
   let markerCount = 0;
   let tileCoverage = 0;
   let generation = 0;
+  const requirePaint = settings.visualCriterion === 'lcp-paint-v1';
+  const painted: { element: Element | null; url: string; renderTime: number }[] = [];
+  let paintSupported = false;
+  if (requirePaint) {
+    try {
+      const observer = new PerformanceObserver((list) => {
+        for (const entry of list.getEntries()) {
+          const e = entry as PerformanceEntry & { element?: Element | null; url?: string; renderTime?: number };
+          if (e.element && typeof e.url === 'string' && e.url && typeof e.renderTime === 'number' && Number.isFinite(e.renderTime) && e.renderTime > 0)
+            painted.push({ element: e.element, url: e.url, renderTime: e.renderTime });
+        }
+      });
+      observer.observe({ type: 'largest-contentful-paint', buffered: true });
+      paintSupported = true;
+    } catch {}
+  }
   const mark = (name: Marker) => {
     marks[name] ??= performance.timeOrigin + performance.now();
   };
@@ -65,18 +82,32 @@
       );
     return el.tagName.toLowerCase() === 'svg' || bg.includes('gradient(');
   };
+  const paintedVisual = (el: Element) => {
+    const sources = el instanceof HTMLImageElement
+      ? [el.currentSrc]
+      : Array.from(getComputedStyle(el).backgroundImage.matchAll(/url\(["']?(.+?)["']?\)/g), (m) => new URL(m[1], document.baseURI).href);
+    // Element AND image URL must match. Text LCP, other pictures and loadTime are not substitutes.
+    const entry = painted.find((e) => e.element === el && sources.includes(e.url));
+    return entry ? performance.timeOrigin + entry.renderTime : null;
+  };
   const mapSelector = '[data-perf-map],.leaflet-container';
   const frame = (token: number) => {
     if (token !== generation) return;
     if (!marks.landing && !marks.mapReady && location.pathname === '/') {
       if (!marks.headline && first(settings.headline)?.textContent?.trim()) mark('headline');
       if (!marks.navigation && first(settings.nav)) mark('navigation');
-      if (
-        !marks.visual &&
-        Array.from(document.querySelectorAll(settings.visual)).some((el) => visible(el) && decodedVisual(el))
-      )
-        mark('visual');
-      if (marks.headline && marks.navigation && marks.visual) mark('landing');
+      if (!marks.visual) {
+        const visuals = Array.from(document.querySelectorAll(settings.visual)).filter(visible);
+        if (requirePaint) {
+          const times = visuals.map(paintedVisual).filter((v): v is number => v !== null);
+          if (times.length) marks.visual = Math.min(...times);
+        } else if (visuals.some(decodedVisual)) mark('visual');
+      }
+      if (marks.headline && marks.navigation && marks.visual) {
+        // LCP delivery is asynchronous; use the actual reported paint, not observer-delivery time.
+        if (requirePaint) marks.landing = Math.max(marks.headline, marks.navigation, marks.visual);
+        else mark('landing');
+      }
     }
     const map = document.querySelector(mapSelector);
     if (location.pathname === '/map' && map && visible(map) && !marks.mapReady) {
@@ -125,8 +156,10 @@
     marks = {};
     markerCount = 0;
     tileCoverage = 0;
+    painted.length = 0;
     requestAnimationFrame(() => frame(generation));
   };
-  w.__perfRead = () => ({ marks: { ...marks }, markerCount, tileCoverage, path: location.pathname });
+  w.__perfRead = () => ({ marks: { ...marks }, markerCount, tileCoverage, path: location.pathname,
+    ...(requirePaint ? { visualPaint: { supported: paintSupported, matchedPrimary: !!marks.visual, positiveRenderTime: !!marks.visual } } : {}) });
   w.__perfReset();
 })();

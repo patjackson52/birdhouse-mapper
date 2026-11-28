@@ -37,7 +37,8 @@ type Config = {
   signinSelector?: string;
   additionalBlockedHosts?: string[];
 };
-type Readings = { marks: Record<string, number>; markerCount: number; tileCoverage: number; path: string };
+type Readings = { marks: Record<string, number>; markerCount: number; tileCoverage: number; path: string;
+  visualPaint?: { supported: boolean; matchedPrimary: boolean; positiveRenderTime: boolean } };
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const options = Object.fromEntries(process.argv.slice(2).map((arg) => arg.split('=', 2)));
 const scenario = options.scenario as Scenario;
@@ -59,7 +60,7 @@ function configuration(): Config {
     !['production', 'migration', 'experiment', 'fixture'].includes(c.target) ||
     !scenarios.includes(scenario) ||
     !['desktop', 'mobile4g'].includes(profile) ||
-    !['warm', 'cold', 'app-cold-db-active'].includes(options.infra) ||
+    !['warm', 'cold', 'app-cold-db-active', 'primer'].includes(options.infra) ||
     !Number.isInteger(runs) ||
     runs < 1 ||
     runs > 50 ||
@@ -98,6 +99,12 @@ function configuration(): Config {
     throw Error('protected fixture');
   if (options.verifyExpiredRefresh && (options.verifyExpiredRefresh !== 'yes' || scenario !== 'protected' || !cold))
     throw Error('expired refresh scenario');
+  if (options.visualCriterion && (options.visualCriterion !== 'lcp-paint-v1' || scenario !== 'landing'))
+    throw Error('visual criterion');
+  if (options.sampleRole && (options.sampleRole !== 'primer' || options.visualCriterion !== 'lcp-paint-v1'))
+    throw Error('sample role');
+  if (options.infra === 'primer' && (options.sampleRole !== 'primer' || runs !== 1 || cachePair))
+    throw Error('primer scenario');
   if (
     cold &&
     (runs !== 1 ||
@@ -226,6 +233,7 @@ async function contextFor(browser: Awaited<ReturnType<typeof chromium.launch>>, 
     headline: config.headlineSelector || 'main h1,h1,[data-perf-headline]',
     visual: config.visualSelector || hero,
     nav: config.mapNavSelector || mapNav,
+    ...(options.visualCriterion ? { visualCriterion: options.visualCriterion } : {}),
   };
   const feedbackTimes: { t: number; painted: boolean }[] = [];
   if (scenario.endsWith('sign-in')) {
@@ -370,6 +378,8 @@ async function runScenario(instance: Awaited<ReturnType<typeof contextFor>>, c: 
   const navigationResponse = await page.evaluate<number>(
     'performance.timeOrigin+(performance.getEntriesByType("navigation")[0]?.responseStart||0)',
   );
+  if (options.visualCriterion && (!read.visualPaint?.supported || !read.visualPaint.matchedPrimary || !read.visualPaint.positiveRenderTime))
+    throw Error('primary visual paint not verified');
   const first = net.report(start, end);
   if (navigationResponse >= start && navigationResponse <= end)
     first.documentTtfbMs = rounded(navigationResponse - start);
@@ -418,6 +428,7 @@ async function runScenario(instance: Awaited<ReturnType<typeof contextFor>>, c: 
   };
   return {
     ready: true,
+    ...(options.visualCriterion ? { visualPaint: read.visualPaint } : {}),
     ...(options.verifyExpiredRefresh === 'yes'
       ? { retainedSession: retainedRefresh(c.cookies!, await instance.ctx.cookies(), start, Date.now()) }
       : {}),
@@ -470,6 +481,8 @@ async function main() {
             cache,
             pairIndex: i,
             chromium: browser.version(),
+            ...(options.visualCriterion ? { visualCriterion: options.visualCriterion } : {}),
+            ...(options.sampleRole ? { sampleRole: options.sampleRole } : {}),
             proof,
           };
           const start = Date.now();
@@ -478,6 +491,9 @@ async function main() {
             console.log(JSON.stringify({ ...base, ...result }));
             if (!result.scopeClean) failed = true;
           } catch (error) {
+            const visualPaint = options.visualCriterion
+              ? await reading(instance.page).then((r) => r.visualPaint || null).catch(() => null)
+              : undefined;
             const message = error instanceof Error ? error.message : '';
             const diagnostic = /unsafe-eval|content security policy/i.test(message) ? 'instrumentation-csp'
               : /timeout/i.test(message) ? 'timeout'
@@ -490,6 +506,7 @@ async function main() {
               firstRequestUtc: new Date(start).toISOString(),
               elapsedMs: Date.now() - start,
               ready: false,
+              ...(options.visualCriterion ? { visualPaint } : {}),
               reason: diagnostic,
             }));
             failed = true;

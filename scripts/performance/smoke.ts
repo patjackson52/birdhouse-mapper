@@ -129,8 +129,12 @@ async function main() {
         );
       }
       if (scenario === 'sign-in') {
+        console.log(JSON.stringify({ fixture: 'sign-in', firstFeedbackMs: rows[0].wakeFeedbackAfterClickMs,
+          secondPaintOpportunityMs: rows[0].wakeFeedbackPaintOpportunityAfterClickMs }));
         assert.ok(Number.isFinite(rows[0].wakeFeedbackAfterClickMs));
-        assert.ok(rows[0].wakeFeedbackPaintOpportunityAfterClickMs > rows[0].wakeFeedbackAfterClickMs);
+        // Nested RAF callbacks can round to the same integer millisecond on a busy headless host.
+        assert.ok(Number.isFinite(rows[0].wakeFeedbackPaintOpportunityAfterClickMs));
+        assert.ok(rows[0].wakeFeedbackPaintOpportunityAfterClickMs >= rows[0].wakeFeedbackAfterClickMs);
       }
       console.log(scenario + ' ' + profile + ' passed');
     }

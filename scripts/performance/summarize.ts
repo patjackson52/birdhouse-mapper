@@ -5,6 +5,8 @@ interface Row {
   databaseMinCU?: number;
   databaseMaxCU?: number;
   projectionVersion?: string;
+  visualCriterion?: string;
+  sampleRole?: string;
   profile: string;
   scenario: string;
   infra: string;
@@ -35,6 +37,8 @@ async function main() {
     if (r.databaseMinCU !== undefined && r.databaseMaxCU !== undefined)
       parts.push('cu-' + r.databaseMinCU + '-' + r.databaseMaxCU);
     if (r.projectionVersion) parts.push('sql-' + r.projectionVersion);
+    if (r.visualCriterion) parts.push('visual-' + r.visualCriterion);
+    if (r.sampleRole) parts.push('role-' + r.sampleRole);
     const key = parts.join('|');
     if (!/^[a-zA-Z0-9.|-]+$/.test(key)) throw Error('unknown aggregate labels');
     const rows = groups.get(key) || [];
