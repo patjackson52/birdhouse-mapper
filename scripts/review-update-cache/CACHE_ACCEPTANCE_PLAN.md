@@ -1,0 +1,37 @@
+# Remaining hosted cache and fault acceptance
+
+This was the accepted execution plan for the independent hosted cache/fault review. Execution completed and the fixture window was released after exact cleanup; sanitized outcomes, including the initial failed observations and final corrective acceptance, are in `memory/procedures/update-cache-privacy-review.jsonl`. Reusing the harness requires a newly reserved window and matching disposable fixtures. Do not instantiate the review classes, launch a browser, run a wrapper, or contact any application, database or provider during another owner's timing freeze. `Review.__init__` performs independent Neon control-plane checks, so even constructing it is a network operation.
+
+## Ownership to confirm at release
+
+- Root retains ownership of the freshness fixture and its eventual deletion. Lease only its disposable marker's display name for these cases. Capture the current post-normal canonical row at release; do not restore the initial config's older name/status/position.
+- Preserve all original seven markers, users, identities, private records, bindings, media and original layers. Root's disposable marker may receive a newer `updated_at` and revision; restore its saved display fields before handing it back.
+- Create only reviewer-owned UUIDs for one temporary published, non-boundary geometry layer/assignment and one defaults-path marker. Persist IDs, guards, original values, nonces and outcomes in a new encrypted manifest before writes. Delete only those IDs with matching org/property/tag guards.
+- If the disposable admin's `last_active_org_id` is initially absent, the defaults-path test temporarily sets that one fixture profile field and restores it within the same SQL transaction. Its original identities remain untouched. Confirm this narrow fixture-profile use with root before execution.
+- No site-binding switch, auth cohort, storage mutation, manual encoder, old target, provider wake/idle measurement or timing benchmark is part of these cases.
+
+## Frozen baseline and journal
+
+After release, independently verify branch/host/database/role, runtime and fixture tag/creator/scope; require no pending publication jobs or open PostgreSQL intents. Read the post-normal marker, current pointer, exact source records excluding that disposable marker, original binding and layer rows into encrypted state. Capture original/public immutable bodies as private files and retain their hashes privately. Browser profiles and protocol traces stay encrypted; public evidence contains counts, booleans and controlled failure categories only.
+
+Every normal business write uses a fresh acknowledged durable intent before one SQL transaction or the existing guarded write wrapper. Record intent, commit outcome, end and receipt separately. Unknown outcomes stop the case; publication retry never replays a business mutation.
+
+## Small ordered case set
+
+1. **Four single-use faults.** Arm `after-commit`, `body-storage`, `pointer-update`, then `pointer-ack`, one per isolated marker-name edit. Observe a controlled failure and eventual automatic receipt. During each fault, public current must remain unavailable or reference complete bodies; every successful pointer must match a complete manifest and all eight hash-verified bodies. Assert one business invocation, one committed revision/outbox increment, one record, and no manual publication or mutation retry. Check pointer-ack recovery metadata where applicable. After recovery, repeat only the completed end notification and reject a repeated completed begin without blocking the site or changing revision.
+
+2. **Before/during/after and direct deep link.** Keep a before-client open, begin a held intent, commit one distinct fixture change, then open fresh `/map` and `/map?item=<fixture>` contexts while completion is held. They must receive a neutral pending response and catch up automatically after the single end. A separate fresh after-client must start current and show the requested item popup. No reload, manual cache clearing or protected/full-app deep-link route is used.
+
+3. **Actual stale inputs online.** Save an earlier real public HTML/bootstrap/pointer/body set before the edit. In a disposable installed-SW profile, seed stale current/body/HTML cache entries after activation and old item rows in the real legacy `birdhousemapper-offline` namespace. Prove online current comes from network with `no-store`, the page displays the committed values, and anonymous product code opens no private database. Separately fulfill only one initial navigation with the previously downloaded old HTML in that synthetic context; all assets/current/body requests remain real. It must recheck and converge without a hard refresh. This is a controlled old-HTML delivery, not a claim that current production caches serve stale HTML.
+
+4. **Viewport, popup and unchanged geometry.** Add a reviewer-owned published non-boundary layer with sufficiently large valid geometry (at least 32 KiB serialized), unless an existing approved large layer already provides this condition. Settle the client, pan/zoom, open the disposable marker via keyboard, then commit a name-only change. Require the selected popup and viewport/zoom to remain, with updated visible values. Require the geometry hash and existing layer DOM identities unchanged and zero geometry network transfer after arming the mutation. CDP network proof, rather than only hash equality, establishes transfer behavior. Remove the temporary layer/assignment afterward.
+
+5. **Supported capture paths.** In a rollback-only negative transaction with no intent, attempt a public-affecting write to the disposable row and an omitted-org insert; require SQLSTATE `55000`, unchanged committed counter/data and no inserted row. This deliberate rejection is the sole exception to pre-registering writes and never commits. Use `scripts/migration/publication_write.py` for a positive default-normalized insert with a reviewer-owned UUID: claims identify only the disposable admin; default triggers fill org/property before AFTER capture; require the committed row, counter/outbox and public projection to agree. Delete the exact extra marker once under a fresh intent. The wrapper path is exercised, not just imported.
+
+6. **Reordered completion delivery.** If the preceding cases leave this proof uncovered, commit two fixture-name edits under two pre-registered overlapping intents, release completions in reverse order, and require convergence to the latest committed revision without regression or extra business writes. This proves supported completion-order recovery; direct arbitrary installation of an old prepared body remains the local runtime CAS proof, not an invented hosted endpoint.
+
+## Cleanup and release
+
+Restore the leased marker's captured post-normal display values, remove only reviewer-attributed defaults/layer rows, require no armed leftover fault or unsettled publication job, and compare original-record/binding baselines. Check current pointer/body completeness and the expected eight-marker set while root's freshness marker remains. Close every browser/socket and remove reviewer manifests after successful exact cleanup. Report release explicitly before root deletes its fixture or starts Google/second-location/idle/resource work.
+
+The already-passed auth, private files, account-bound offline reopening, genuinely older active worker upgrade and automatic image restoration are not repeated.
