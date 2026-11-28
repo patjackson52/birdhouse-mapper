@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual, randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
 const services = new Map([['rest', 3000], ['auth', 9999], ['storage', 5000]]);
@@ -23,7 +23,7 @@ const returnsWithoutKey = (service, path, method) =>
 export function makeGatewayConfig(env) {
   const site = new URL(env.STAGING_SITE_URL);
   const api = new URL(env.STAGING_API_URL);
-  if (!/^https:\/\/[a-z0-9-]+\.pages\.dev$/.test(site.origin) ||
+  if (!/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)?\.(pages|workers)\.dev$/.test(site.origin) ||
       !/^https:\/\/[a-z0-9.-]+\.run\.app$/.test(api.origin) ||
       env.STAGING_SITE_URL !== site.origin || env.STAGING_API_URL !== api.origin) {
     throw Error('Expected exact staging Pages and Cloud Run HTTPS origins');
@@ -36,7 +36,40 @@ export function makeGatewayConfig(env) {
     }
     return digest(token);
   });
-  return {site:site.origin, api:api.origin, keys};
+  const fence = env.PUBLIC_EDGE_FENCE_URL;
+  if (fence && (fence !== site.origin + '/_edge/fence' || (env.PUBLIC_EDGE_FENCE_SECRET || '').length < 32)) {
+    throw Error('Expected the same isolated public edge fence');
+  }
+  if (env.PUBLIC_MEDIA_PUBLISH_ORIGIN && (!fence ||
+      !/^https:\/\/fairbanks-perf-[a-z0-9.-]+\.run\.app$/.test(env.PUBLIC_MEDIA_PUBLISH_ORIGIN) ||
+      (env.PAGES_ORIGIN_SECRET || '').length < 32)) throw Error('Invalid publication origin');
+  return {site:site.origin, api:api.origin, keys,
+    fence:fence ? {url:fence,secret:env.PUBLIC_EDGE_FENCE_SECRET} : null,
+    publisher:env.PUBLIC_MEDIA_PUBLISH_ORIGIN ? {
+      origin:env.PUBLIC_MEDIA_PUBLISH_ORIGIN,secret:env.PAGES_ORIGIN_SECRET} : null};
+}
+
+export function needsPublicationFence(url, method) {
+  // This audited RPC changes scan_count and redirect_scans only. Fencing an
+  // actual QR visit would close the landing while its analytics service wakes.
+  if (method === 'POST' && url === '/rest/v1/rpc/log_scan') return false;
+  return /^\/(rest|storage)\/v1(?:\/|$)/.test(url) && (
+    !['GET','HEAD','OPTIONS'].includes(method) || /^\/rest\/v1\/rpc\//.test(url));
+}
+
+async function fenceWrite(config, nonce, action) {
+  const response = await fetch(config.fence.url, {method:'POST', redirect:'error',
+    headers:{authorization:'Bearer ' + config.fence.secret,'user-agent':'Fairbanks-Publication/1.0',
+      'x-fence-action':action,'x-fence-nonce':nonce},
+    signal:AbortSignal.timeout(10000)});
+  if (response.status !== 204) throw Error('Publication fence unavailable');
+}
+
+async function encodePublishedMedia(config) {
+  await fetch(config.publisher.origin + '/api/public-media',{method:'POST',redirect:'error',
+    headers:{'x-forwarded-host':new URL(config.site).host,'x-forwarded-proto':'https',
+      'x-fieldmapper-origin-secret':config.publisher.secret,
+      'x-public-publisher':config.fence.secret},signal:AbortSignal.timeout(90000)});
 }
 
 export function routeRequest(req, config) {
@@ -78,7 +111,7 @@ export function routeRequest(req, config) {
 }
 
 export function createGateway(config) {
-  return http.createServer((req,res) => {
+  return http.createServer(async (req,res) => {
     const route = routeRequest(req, config);
     // Sidecars validate the bearer token and enforce DB and object policies.
     const cors = { 'cache-control':'private, no-store', 'vary':'Origin' };
@@ -93,6 +126,12 @@ export function createGateway(config) {
       res.writeHead(route.status, cors).end(route.message);
       return;
     }
+    let nonce;
+    if (config.fence && needsPublicationFence(req.url,req.method)) {
+      nonce=randomUUID();
+      try { await fenceWrite(config,nonce,'begin'); }
+      catch { res.writeHead(503,cors).end('Publication temporarily unavailable'); return; }
+    }
     const upstream = http.request({hostname:'127.0.0.1', port:route.port, method:req.method, path:route.path, headers:route.headers}, incoming => {
       const headers = {...incoming.headers};
       const hop = (headers.connection || '').split(',').map(k => k.trim().toLowerCase());
@@ -100,7 +139,22 @@ export function createGateway(config) {
         ...hop, 'connection','keep-alive','transfer-encoding','upgrade','trailer']) delete headers[name];
       res.writeHead(incoming.statusCode, {...headers, ...cors});
       incoming.on('error', () => res.destroy());
-      incoming.pipe(res);
+      // Keep the fence pending for the complete upstream operation. Uncertain
+      // completion deliberately stays closed and needs operator reconciliation.
+      incoming.pipe(res,{end:false});
+      incoming.on('end',async () => {
+        let settled=!nonce;
+        if (nonce) {
+          try { await fenceWrite(config,nonce,'end'); settled=true; }
+          catch { /* A failed settlement must not reopen public reads. */ }
+        }
+        if (settled && config.publisher && nonce && incoming.statusCode < 300 &&
+            /^\/(?:rest\/v1\/(?:properties|orgs|vault_items|vault_item_property_exclusions)(?:\?|\/|$)|storage\/v1\/object\/)/.test(req.url)) {
+          try { await encodePublishedMedia(config); }
+          catch { /* New images use the safe graphic until explicitly retried. */ }
+        }
+        res.end();
+      });
     });
     upstream.on('error', () => {
       if (res.headersSent) res.destroy();

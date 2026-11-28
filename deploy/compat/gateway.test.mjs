@@ -1,10 +1,54 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {makeGatewayConfig,routeRequest} from './gateway.mjs';
+import {makeGatewayConfig,routeRequest,needsPublicationFence,createGateway} from './gateway.mjs';
 const fake = role => 'header.' + Buffer.from(JSON.stringify({role, ref:'fairbanks-staging'})).toString('base64url') + '.fixture';
 const env = {STAGING_API_URL:'https://compat.run.app', STAGING_SITE_URL:'https://staging.pages.dev',
   ANON_KEY:fake('anon'), SERVICE_KEY:fake('service_role')};
 const config = makeGatewayConfig(env);
+test('publication writes include offline REST, storage and RPC without warming auth/read paths', () => {
+  for (const [path,method] of [['/rest/v1/items','PATCH'],['/rest/v1/properties?x=eq.1','DELETE'],
+    ['/storage/v1/object/example','POST'],['/rest/v1/rpc/publish','GET']]) {
+    assert.equal(needsPublicationFence(path,method),true);
+  }
+  for (const path of ['/rest/v1/properties?select=id','/auth/v1/token','/storage/v1/object/public/example/a']) {
+    assert.equal(needsPublicationFence(path,'GET'),false);
+  }
+  assert.equal(needsPublicationFence('/rest/v1/rpc/log_scan','POST'),false);
+  assert.equal(needsPublicationFence('/rest/v1/rpc/log_scan?other=1','POST'),true);
+  const site='https://experiment.account.workers.dev';
+  assert.equal(makeGatewayConfig({...env,STAGING_SITE_URL:site,
+    PUBLIC_EDGE_FENCE_URL:site+'/_edge/fence',PUBLIC_EDGE_FENCE_SECRET:'x'.repeat(32)}).site,site);
+  assert.throws(()=>makeGatewayConfig({...env,PUBLIC_EDGE_FENCE_URL:'https://other.example',
+    PUBLIC_EDGE_FENCE_SECRET:'x'.repeat(32)}));
+});
+
+test('write remains fenced until full upstream completion; failed acquisition never forwards', async t => {
+  const {default:http}=await import('node:http');
+  const {Readable,Writable}=await import('node:stream');
+  const {finished}=await import('node:stream/promises');
+  const events=[];
+  let failBegin=false;
+  t.mock.method(globalThis,'fetch',async (url,init)=>{
+    const action=init.headers['x-fence-action'];events.push(action);
+    assert.match(init.headers['x-fence-nonce'],/^[a-f0-9-]{36}$/);
+    return new Response(null,{status:failBegin?503:204});
+  });
+  t.mock.method(http,'request',(_,response)=>new Writable({write(_c,_e,done){done();},final(done){
+    events.push('forwarded');const incoming=Readable.from(['{}']);
+    Object.assign(incoming,{statusCode:200,headers:{}});response(incoming);done();
+  }}));
+  const fenced=makeGatewayConfig({...env,PUBLIC_EDGE_FENCE_URL:env.STAGING_SITE_URL+'/_edge/fence',PUBLIC_EDGE_FENCE_SECRET:'x'.repeat(32)});
+  const server=createGateway(fenced);
+  async function invoke(){
+    const req=Object.assign(Readable.from(['{}']),{method:'PATCH',url:'/rest/v1/items',headers:{host:'compat.run.app',apikey:env.ANON_KEY}});
+    const res=new Writable({write(_c,_e,done){done();}});let status;
+    res.writeHead=(s)=>{status=s;return res;};
+    server.emit('request',req,res);await finished(res);return status;
+  }
+  assert.equal(await invoke(),200);assert.deepEqual(events,['begin','forwarded','end']);
+  events.length=0;failBegin=true;
+  assert.equal(await invoke(),503);assert.deepEqual(events,['begin']);
+});
 const route = (url, extra = {}, method = 'GET') => routeRequest({method,url,headers:{
   host:'compat.run.app',origin:env.STAGING_SITE_URL,...extra}},config);
 test('fixed REST/Auth/Storage routes strip exactly one prefix, preserve filters, bearer identity and Range', () => {
