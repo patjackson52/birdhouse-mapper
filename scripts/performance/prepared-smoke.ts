@@ -34,7 +34,7 @@ async function main() {
         const d=${JSON.stringify(data)};
         const root=document.querySelector('[data-perf-map]');if(root){root.innerHTML='<img class="leaflet-tile-loaded" src="/tile.svg" style="position:absolute;width:100%;height:100%">';
         for(const m of d.markers){const pin=document.createElement('div');pin.className='leaflet-marker-icon leaflet-interactive';
-          pin.style.cssText='position:relative;width:30px;height:35px;display:inline-block';pin.title=m.name;pin.setAttribute('alt',m.name);
+          pin.style.cssText='position:relative;width:30px;height:35px;display:inline-block';pin.title=m.name;
           pin.dataset.publicItem=m.id;pin.dataset.publicLatitude=String(m.latitude);pin.dataset.publicLongitude=String(m.longitude);
           const child=document.createElement('div');child.className='pin '+m.status;pin.append(child);root.append(pin);}
         ${mode==='wrong-dom'?'root.lastElementChild.dataset.publicLatitude="0";':''}}

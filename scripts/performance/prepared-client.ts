@@ -126,7 +126,7 @@ export function installPreparedProbe(options: { property: string }) {
         fieldsMatched=fieldsMatched&&expectedMarkers.length===d.markers.length&&expectedMarkers.every(wanted=>{
           const actual=d!.markers.find(m=>m.id===wanted.id),pin=markerElements.find(el=>el.dataset.publicItem===wanted.id);
           return !!actual&&['name','status','latitude','longitude'].every(k=>actual[k as keyof ExpectedMarker]===wanted[k as keyof ExpectedMarker])&&
-            !!pin&&pin.getAttribute('title')===wanted.name&&pin.getAttribute('alt')===wanted.name&&
+            !!pin&&pin.getAttribute('title')===wanted.name&&(pin.tagName!=='IMG'||pin.getAttribute('alt')===wanted.name)&&
             pin.querySelector('.pin')?.classList.contains(wanted.status)===true&&
             Number(pin.dataset.publicLatitude)===wanted.latitude&&Number(pin.dataset.publicLongitude)===wanted.longitude;
         });
@@ -135,7 +135,7 @@ export function installPreparedProbe(options: { property: string }) {
           const pin=markerElements.find(el=>el.dataset.publicItem===wanted.id);
           fieldsMatched=fieldsMatched && !!actual && ['name','status','latitude','longitude'].every(k=>
             actual[k as keyof ExpectedMarker]===wanted[k as keyof ExpectedMarker]) && !!pin &&
-            pin.getAttribute('title')===wanted.name && pin.getAttribute('alt')===wanted.name &&
+            pin.getAttribute('title')===wanted.name && (pin.tagName!=='IMG'||pin.getAttribute('alt')===wanted.name) &&
             pin.querySelector('.pin')?.classList.contains(wanted.status)===true &&
             Number(pin.dataset.publicLatitude)===wanted.latitude && Number(pin.dataset.publicLongitude)===wanted.longitude && visible(pin);
         }
