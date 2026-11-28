@@ -91,9 +91,9 @@ def main():
     args = parser.parse_args()
     cfg = private_json(args.operator)
     if cfg['project'] != 'cool-butterfly-16015424' or not re.fullmatch(
-        r'fairbanks-perf-[0-9]{8}', cfg['branchName']
+        r'fairbanks-cache-[0-9]{8}', cfg['branchName']
     ) or cfg['branch'] in ('br-blue-brook-beanenh1','br-little-dew-be1zvbuy'):
-        raise ValueError('Expected a dedicated performance branch')
+        raise ValueError('Expected a dedicated update-cache branch')
     branch = json.loads(capture(['neonctl','branches','get',cfg['branchName'],
         '--project-id',cfg['project'],'--output','json','--no-analytics']))
     if isinstance(branch,dict):
@@ -117,11 +117,12 @@ def main():
             sql += f"IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='{role}') THEN CREATE ROLE {role} "
             sql += ('LOGIN' if login else 'NOLOGIN') + ' NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE; END IF; '
         sql += 'END $$; GRANT edge_publisher,edge_reader,edge_encoder TO CURRENT_USER; '
+        # The dedicated branch's roles are rotated through Neon's managed
+        # password endpoint. Never put credential literals in SQL statement
+        # text, utility statistics, command arguments or diagnostics.
         for role in ['edge_reader','edge_encoder']:
-            password = creds[role]
-            if not re.fullmatch(r'[A-Za-z0-9_-]{32,128}', password):
-                raise ValueError('Unexpected role credential format')
-            sql += f'ALTER ROLE {role} PASSWORD {literal(password)}; '
+            if not isinstance(creds.get(role), str) or not 16 <= len(creds[role]) <= 128:
+                raise ValueError('Expected a managed branch role credential')
         sql += "REVOKE USAGE ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO anon,authenticated,service_role,authenticator,supabase_auth_admin,supabase_storage_admin,edge_publisher,CURRENT_USER; COMMIT;\n"
         sql += (ROOT / 'deploy/public-bootstrap/publication.sql').read_text()
         sql += f"INSERT INTO edge.site(singleton,host,org_id,source_domain,media_hosts) VALUES(true,{literal(cfg['publicHost'])},{literal(cfg['orgId'])},'www.fairbankseagle.org',ARRAY[{','.join(literal(x) for x in cfg['mediaHosts'])}]) ON CONFLICT(singleton) DO UPDATE SET host=EXCLUDED.host,org_id=EXCLUDED.org_id,source_domain=EXCLUDED.source_domain,media_hosts=EXCLUDED.media_hosts;\n"
@@ -134,6 +135,13 @@ def main():
         diagnostic.write_text(result.stderr)
         diagnostic.chmod(0o600)
         raise ValueError('Publication check failed; diagnostic retained only encrypted')
+    if args.apply:
+        for role in ['edge_reader','edge_encoder']:
+            login = dict(env, PGUSER=role, PGPASSWORD=creds[role])
+            checked = subprocess.run(PSQL, input='SELECT current_user = '+literal(role)+';',
+                                     env=login, capture_output=True, text=True)
+            if checked.returncode or checked.stdout.strip() != 't':
+                raise ValueError('Managed publication role login check failed')
     print('Dedicated branch identity and publication privilege checks passed.')
 
 

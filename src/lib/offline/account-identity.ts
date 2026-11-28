@@ -1,9 +1,10 @@
+import { experimentalCookieName, isExperimentalOrigin } from '../experimental-sites';
+
 export const EXPERIMENTAL_SITE = 'https://fairbanks-eagle-performance.patjackson52.workers.dev';
-const COOKIE_NAME = 'sb-fairbanks-compat-perf-89400879355-auth-token';
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 
 export function accountIsolationEnabled(): boolean {
-  return typeof window !== 'undefined' && window.location.origin === EXPERIMENTAL_SITE;
+  return typeof window !== 'undefined' && isExperimentalOrigin(window.location.origin);
 }
 
 function decode(value: string): string {
@@ -15,6 +16,8 @@ function decode(value: string): string {
 export async function currentOfflineIdentity(): Promise<{ subject:string; fingerprint:string } | null> {
   if (!accountIsolationEnabled()) return null;
   try {
+    const cookieName = experimentalCookieName(window.location.origin);
+    if (!cookieName) return null;
     const cookies = new Map<string,string>();
     for (const pair of document.cookie.split(';')) {
       const index = pair.indexOf('=');
@@ -23,11 +26,11 @@ export async function currentOfflineIdentity(): Promise<{ subject:string; finger
       if (cookies.has(name)) return null;
       cookies.set(name,decodeURIComponent(pair.slice(index+1).trim()));
     }
-    let value = cookies.get(COOKIE_NAME);
+    let value = cookies.get(cookieName);
     if (!value) {
       const chunks: string[] = [];
       for (let i=0;i<12;i++) {
-        const part = cookies.get(COOKIE_NAME+'.'+i);
+        const part = cookies.get(cookieName+'.'+i);
         if (part === undefined) break;
         chunks.push(part);
       }

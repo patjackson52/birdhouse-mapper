@@ -27,7 +27,7 @@ vi.mock("serwist", () => ({
     }
     addEventListeners() {}
   },
-  NetworkOnly: class NetworkOnly {},
+  NetworkOnly: class NetworkOnly { constructor(public options?: object) {} },
   CacheFirst: class {},
   NetworkFirst: class {},
   StaleWhileRevalidate: class {},
@@ -64,7 +64,7 @@ async function install(origin = host) {
   });
   await import("../sw");
   const config = state.config!;
-  const rule = config.runtimeCaching[0];
+  const rule = config.runtimeCaching[1];
   return {
     config,
     rule,
@@ -82,6 +82,21 @@ async function install(origin = host) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("public edge service worker", () => {
+  it("makes authoritative public pointers NetworkOnly ahead of every fallback on both isolated sites", async () => {
+    for (const origin of [host, "https://fairbanks-eagle-update-cache.patjackson52.workers.dev"]) {
+      const { config, check } = await install(origin);
+      const pointer = config.runtimeCaching[0];
+      expect(pointer.handler.constructor.name).toBe("NetworkOnly");
+      expect(pointer.handler).toMatchObject({options:{fetchOptions:{cache:"no-store", credentials:"omit", redirect:"error"}}});
+      for (const path of ["/public/map/current.json", "/public/site/current.json?previous=1"]) {
+        const url = new URL(path, origin);
+        expect(pointer.matcher({url, sameOrigin:true, request:new Request(url)})).toBe(true);
+      }
+      expect(check("/manage")).toBe(true);
+      expect(check("/api/offline-capability")).toBe(true);
+      expect(config.precacheEntries).not.toContain("/manage/add");
+    }
+  });
   it("checks all other documents, legacy redirects, remote files and unknown future pages on the network", async () => {
     const { config, rule, check } = await install();
     expect(rule.handler.constructor.name).toBe("NetworkOnly");

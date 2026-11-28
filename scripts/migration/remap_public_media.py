@@ -23,23 +23,35 @@ def main():
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--from-staging", action="store_true",
                         help="Replace the original staging public media origin in a separate performance clone.")
+    parser.add_argument("--from-performance", action="store_true",
+                        help="Replace completed-performance media references in the isolated update-cache clone.")
     args = parser.parse_args()
-    if not re.fullmatch(r"https://fairbanks-compat-(?:staging|perf)-[a-z0-9-]+(?:\.[a-z0-9-]+)*\.run\.app", args.origin):
+    if not re.fullmatch(r"https://fairbanks-compat-(?:staging|perf|cache)-[a-z0-9-]+(?:\.[a-z0-9-]+)*\.run\.app", args.origin):
         parser.error("Expected the Cloud Run HTTPS gateway origin.")
+    if args.from_staging and args.from_performance:
+        parser.error("Select one source clone origin.")
+    if 'fairbanks-compat-cache-' in args.origin and not args.from_performance:
+        parser.error("The update-cache clone requires its explicit performance source binding.")
     source = SOURCE
+    clone_host = 'fairbanks-eagle-performance.patjackson52.workers.dev'
     if args.from_staging:
         if args.origin != 'https://fairbanks-compat-perf-89400879355.us-east1.run.app':
             parser.error("A staging-to-performance copy requires the exact isolated performance origin.")
         source = 'https://fairbanks-compat-staging-89400879355.us-east1.run.app' + PUBLIC_PATH
+    if args.from_performance:
+        if args.origin != 'https://fairbanks-compat-cache-89400879355.us-east1.run.app':
+            parser.error("A performance-to-cache copy requires the exact isolated update-cache origin.")
+        source = 'https://fairbanks-compat-perf-89400879355.us-east1.run.app' + PUBLIC_PATH
+        clone_host = 'fairbanks-eagle-update-cache.patjackson52.workers.dev'
     db = connection(os.environ["FAIRBANKS_NEON_URL"], False)
     if query(db, "SELECT current_database();") != "fairbanks_staging":
         raise ValueError("Unexpected target database.")
-    if args.from_staging:
+    if args.from_staging or args.from_performance:
         # The original imported migration DB has no experimental binding.
         # Reject that otherwise similarly named database before any UPDATE.
         if query(db, "SELECT to_regclass('edge.site') IS NOT NULL;") != 't' or query(db,
             "SELECT count(*) FROM edge.site WHERE singleton AND "
-            "host='fairbanks-eagle-performance.patjackson52.workers.dev' "
+            f"host='{clone_host}' "
             "AND source_domain='www.fairbankseagle.org';") != '1':
             raise ValueError("Expected the explicitly bound performance clone.")
     columns = query(db, """SELECT table_name,column_name,udt_name FROM information_schema.columns

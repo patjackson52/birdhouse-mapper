@@ -41,7 +41,7 @@ export function makeGatewayConfig(env) {
     throw Error('Expected the same isolated public edge fence');
   }
   if (env.PUBLIC_MEDIA_PUBLISH_ORIGIN && (!fence ||
-      !/^https:\/\/fairbanks-perf-[a-z0-9.-]+\.run\.app$/.test(env.PUBLIC_MEDIA_PUBLISH_ORIGIN) ||
+      !/^https:\/\/fairbanks-(?:perf|cache)-[a-z0-9.-]+\.run\.app$/.test(env.PUBLIC_MEDIA_PUBLISH_ORIGIN) ||
       (env.PAGES_ORIGIN_SECRET || '').length < 32)) throw Error('Invalid publication origin');
   return {site:site.origin, api:api.origin, keys,
     fence:fence ? {url:fence,secret:env.PUBLIC_EDGE_FENCE_SECRET} : null,

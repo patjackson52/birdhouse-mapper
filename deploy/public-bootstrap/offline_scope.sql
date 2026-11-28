@@ -2,7 +2,7 @@
 BEGIN;
 DO $$ BEGIN
  IF current_database()<>'fairbanks_staging' OR NOT EXISTS (
-   SELECT FROM edge.site WHERE host='fairbanks-eagle-performance.patjackson52.workers.dev'
+   SELECT FROM edge.site WHERE host='fairbanks-eagle-update-cache.patjackson52.workers.dev'
  ) THEN RAISE EXCEPTION 'Expected isolated offline experiment'; END IF;
  IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='offline_scope_reader') THEN
    CREATE ROLE offline_scope_reader NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;

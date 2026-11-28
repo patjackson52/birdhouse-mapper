@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 
 VOLUME = Path('/Volumes/FairbanksMigration')
-HOST = 'fairbanks-eagle-performance.patjackson52.workers.dev'
+HOST = 'fairbanks-eagle-update-cache.patjackson52.workers.dev'
 REPOSITORY = 'us-east1-docker.pkg.dev/birdhouse-mapper/fairbanks-staging/'
 SHARED = {'smtp-from', 'smtp-host', 'smtp-user', 'smtp-password',
           'google-client-id', 'google-client-secret', 'postgres-root-ca'}
@@ -41,12 +41,12 @@ def render(directory, output):
     if cloudflare['host'] != HOST or not re.fullmatch(r'[a-f0-9-]{36}', inventory['property']['id']):
         raise ValueError('Unexpected experiment binding')
     site = 'https://' + HOST
-    api = 'https://fairbanks-compat-perf-89400879355.us-east1.run.app'
-    web = 'https://fairbanks-perf-89400879355.us-east1.run.app'
+    api = 'https://fairbanks-compat-cache-89400879355.us-east1.run.app'
+    web = 'https://fairbanks-cache-89400879355.us-east1.run.app'
     output.mkdir(mode=0o700, parents=True, exist_ok=True)
     for label, name, account, package in [
-        ('api', 'fairbanks-compat-perf', 'fairbanks-perf-api', 'compat-perf'),
-        ('web', 'fairbanks-perf', 'fairbanks-perf-web', 'app-perf'),
+        ('api', 'fairbanks-compat-cache', 'fairbanks-cache-api', 'compat-cache'),
+        ('web', 'fairbanks-cache', 'fairbanks-cache-web', 'app-cache'),
     ]:
         if not re.fullmatch(re.escape(REPOSITORY + package) + r'@sha256:[a-f0-9]{64}', images[label]):
             raise ValueError('Expected a pinned experimental image')
@@ -75,23 +75,23 @@ def render(directory, output):
                         raise ValueError('Use original staging exports as the template')
                     suffix = ref['name'].removeprefix('fairbanks-staging-')
                     if suffix not in SHARED:
-                        ref['name'], ref['key'] = 'fairbanks-perf-' + suffix, '1'
+                        ref['name'], ref['key'] = 'fairbanks-cache-' + suffix, '1'
                 if 'value' in env:
                     env['value'] = env['value'].replace('https://fairbanks-eagle-staging.pages.dev', site)
                     env['value'] = env['value'].replace('fairbanks-eagle-staging.pages.dev', HOST)
                     env['value'] = env['value'].replace('https://fairbanks-compat-staging-89400879355.us-east1.run.app', api)
                     env['value'] = env['value'].replace('birdhouse-mapper-fairbanks-staging-files',
-                                                      'birdhouse-mapper-fairbanks-perf-files')
+                                                      'birdhouse-mapper-fairbanks-cache-files')
             if label == 'api' and container['name'] == 'gateway':
                 container['env'] += [value('PUBLIC_EDGE_FENCE_URL', site + '/_edge/fence'),
-                    secret('PUBLIC_EDGE_FENCE_SECRET', 'fairbanks-perf-edge-fence-secret'),
+                    secret('PUBLIC_EDGE_FENCE_SECRET', 'fairbanks-cache-edge-fence-secret'),
                     value('PUBLIC_MEDIA_PUBLISH_ORIGIN', web),
-                    secret('PAGES_ORIGIN_SECRET', 'fairbanks-perf-pages-origin-secret')]
+                    secret('PAGES_ORIGIN_SECRET', 'fairbanks-cache-pages-origin-secret')]
             if label == 'web':
                 container['env'] += [value('FAIRBANKS_PUBLIC_EDGE_ENABLED', 'true'),
                     value('PUBLIC_READINESS_PROPERTY_ID', inventory['property']['id']),
-                    secret('PUBLIC_EDGE_FENCE_SECRET', 'fairbanks-perf-edge-fence-secret'),
-                    secret('PUBLIC_EDGE_ENCODER_DATABASE_URL', 'fairbanks-perf-edge-dsn', '2')]
+                    secret('PUBLIC_EDGE_FENCE_SECRET', 'fairbanks-cache-edge-fence-secret'),
+                    secret('PUBLIC_EDGE_ENCODER_DATABASE_URL', 'fairbanks-cache-edge-dsn', '1')]
         manifest = {'apiVersion': 'serving.knative.dev/v1', 'kind': 'Service',
             'metadata': {'name': name, 'annotations': {
                 'run.googleapis.com/ingress': 'all', 'run.googleapis.com/maxScale': '2'}},

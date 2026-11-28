@@ -1,8 +1,8 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "fairbanks-eagle-performance",
+  "name": "fairbanks-eagle-update-cache",
   "main": "src/index.mts",
-  "compatibility_date": "2026-11-27",
+  "compatibility_date": "2026-11-28",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "preview_urls": false,
@@ -14,9 +14,9 @@
     "run_worker_first": true,
   },
   "vars": {
-    "PUBLIC_HOST": "fairbanks-eagle-performance.patjackson52.workers.dev",
-    "COMPAT_API_URL": "https://fairbanks-compat-perf-89400879355.us-east1.run.app",
-    "CLOUD_RUN_ORIGIN": "https://fairbanks-perf-89400879355.us-east1.run.app",
+    "PUBLIC_HOST": "fairbanks-eagle-update-cache.patjackson52.workers.dev",
+    "COMPAT_API_URL": "https://fairbanks-compat-cache-89400879355.us-east1.run.app",
+    "CLOUD_RUN_ORIGIN": "https://fairbanks-cache-89400879355.us-east1.run.app",
   },
   "secrets": {
     "required": [
@@ -29,11 +29,11 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "fairbanks-edge-performance",
-      "database_id": "1fc4c9ab-dbe3-48f2-aae9-5325fd30531e",
+      "database_name": "fairbanks-edge-update-cache-baseline",
+      "database_id": "e7a9e2e6-c856-4753-82fa-9ddef43a8040",
     },
   ],
   "r2_buckets": [
-    { "binding": "MEDIA", "bucket_name": "fairbanks-edge-performance-media" },
+    { "binding": "MEDIA", "bucket_name": "fairbanks-edge-update-cache-media" },
   ],
 }

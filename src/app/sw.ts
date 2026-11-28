@@ -1,4 +1,5 @@
 import { offlineShell } from '../lib/offline/workspace-shell';
+import { isExperimentalOrigin } from '../lib/experimental-sites';
 import { defaultCache } from '@serwist/next/worker';
 import type { PrecacheEntry, SerwistGlobalConfig } from 'serwist';
 import { Serwist, CacheFirst, ExpirationPlugin, NetworkFirst, NetworkOnly, StaleWhileRevalidate } from 'serwist';
@@ -11,8 +12,8 @@ declare global {
 
 declare const self: ServiceWorkerGlobalScope & typeof globalThis;
 
-const experimentalOrigin = 'https://fairbanks-eagle-performance.patjackson52.workers.dev';
-const experiment = self.location.origin === experimentalOrigin;
+const experimentalOrigin = self.location.origin;
+const experiment = isExperimentalOrigin(experimentalOrigin);
 
 function codeAsset(url: URL) {
   if (url.origin !== experimentalOrigin || url.search) return false;
@@ -177,6 +178,11 @@ const serwist = new Serwist({
   clientsClaim: true,
   navigationPreload: true,
   runtimeCaching: [
+    // A remembered public version never substitutes for this online authority.
+    // Keep this ahead of every precache/runtime/offline document fallback.
+    { matcher: ({url}) => experiment && url.origin === experimentalOrigin &&
+      /^\/public\/(?:map|site)\/current\.json$/.test(url.pathname),
+      handler: new NetworkOnly({fetchOptions: {cache: 'no-store', credentials: 'omit', redirect: 'error'}}) },
     // Serwist Cache Storage can retain a response even when its HTTP policy is
     // no-store. These reads have to pass the current edge fence/auth checks.
     { matcher: ({ url, request }) => requiresNetwork(url, request), handler: new NetworkOnly({ fetchOptions: { cache: 'no-store' }, plugins: experiment ? [{

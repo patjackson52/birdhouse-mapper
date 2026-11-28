@@ -34,7 +34,7 @@ export async function POST(request: Request) {
   const origin = 'https://' + process.env.FAIRBANKS_STAGING_HOST;
   const api = process.env.NEXT_PUBLIC_SUPABASE_URL!;
   if (!/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(origin) ||
-      !/^https:\/\/fairbanks-compat-perf-[a-z0-9.-]+\.run\.app$/.test(api)) {
+      !/^https:\/\/fairbanks-compat-(?:perf|cache)-[a-z0-9.-]+\.run\.app$/.test(api)) {
     return new Response(null,{status:503,headers});
   }
   const counts = { stored:0, skipped:0, failed:0 };
