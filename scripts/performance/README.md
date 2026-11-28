@@ -9,6 +9,7 @@ Place the operator configuration on the encrypted volume, with permissions 0600 
 | Field | Meaning |
 |---|---|
 | `target`, `origin`, `expectedMarkers` | Target label (`production`, `migration`, `experiment`, or loopback `fixture`), exact origin with no trailing slash, independently verified published marker count. |
+| `minCU`, `maxCU` | For the experiment, identify the active Neon capacity profile (0.25–2 or 1–2 CU). Cold evidence must report the same limits. Compare profiles in separate groups. |
 | `headlineSelector`, `visualSelector`, `mapNavSelector` | Select the actual visible hero headline, primary visual and actionable Map link. Calibrate these once against each design's equivalent content. Do not use a spinner, an unrelated below-fold picture, or a navigation logo as a surrogate for the primary visual. The default selectors support explicit `data-perf-*` annotations and ordinary hero assets. |
 | `signinSelector` | Optional visible Sign In link for isolated staging. |
 | `qrPath` | Existing kiosk path, isolated staging only. Some existing QR destinations are landing pages. QR timing includes following the redirect and clicking their Map navigation. |
@@ -67,7 +68,7 @@ The `app-cold-db-active` variant is limited to anonymous experimental Sign In. I
 
 `provider.ts` runs one read-only Cloud Run, Cloud Logging, Cloud Monitoring and Neon management observation. It sends no application or database workload requests. Set `PERF_PROVIDER_FILE` to private JSON containing `target` (migration or experiment), the GCP `project`, `region`, `web` and `api` objects (each with `service`, `revision` and optional expected `ingress` enum), `neonProject`, `neonBranch`, `sinceUtc` and integer `trial`. Use an authenticated gcloud binary on PATH or set `PERF_GCLOUD_BIN`. The observer reads an existing Neon CLI session or a read-only Neon API token supplied in the environment.
 
-Choose a window beginning before the last workload and extending through the full idle transition. Inspect the four common literal gauge samples, successful suspension operation, unchanged traffic assignments, request completion intervals, latest system starts and administrative events. The pre-visit output can serve directly as `PERF_COLD_PROOF_FILE` when `coldReady` is true. Keep the original and run the observer again after the visit and metric ingestion, with the same window and optional `firstRequestUtc` from the measured row. Assess whether the recognized services remained asleep or autostarted after the actual browser boundary.
+Choose a window beginning before the last workload and extending through the full idle transition. Set the optional `expectedMinCU` and `expectedMaxCU` when comparing active capacity settings. Inspect the four common literal gauge samples, successful suspension operation, unchanged traffic assignments, request completion intervals, latest system starts and administrative events. The pre-visit output can serve directly as `PERF_COLD_PROOF_FILE` when `coldReady` is true. Keep the original and run the observer again after the visit and metric ingestion, with the same window and optional `firstRequestUtc` from the measured row. Assess whether the recognized services remained asleep or autostarted after the actual browser boundary.
 
 ```sh
 node --import tsx scripts/performance/provider.ts > "$PERF_COLD_PROOF_FILE"

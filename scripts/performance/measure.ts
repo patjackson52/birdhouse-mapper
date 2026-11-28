@@ -22,6 +22,8 @@ const scenarios = [
 type Scenario = (typeof scenarios)[number];
 type Config = {
   target: 'fixture' | 'production' | 'migration' | 'experiment';
+  minCU?: number;
+  maxCU?: number;
   origin: string;
   expectedMarkers: number;
   qrPath?: string;
@@ -85,6 +87,8 @@ function configuration(): Config {
   if (c.target === 'fixture' ? !['localhost', '127.0.0.1', '[::1]'].includes(u.hostname) : u.protocol !== 'https:')
     throw Error('transport');
   if (scenario === 'qr' && (!c.qrPath || !/^\/go\/[^/?#]+$/.test(c.qrPath))) throw Error('QR fixture');
+  if (c.target === 'experiment' && (!(c.minCU === 0.25 || c.minCU === 1) || c.maxCU !== 2))
+    throw Error('missing experimental capacity profile');
   if (appCold && (scenario !== 'sign-in' || c.target !== 'experiment')) throw Error('app-cold scenario');
   if (scenario === 'protected' && (!c.memberText || !c.cookies?.length || fs.statSync(filename).mode & 0o077))
     throw Error('protected fixture');
@@ -100,12 +104,13 @@ function configuration(): Config {
   return c;
 }
 
-function coldProof(target: Config['target']) {
+function coldProof(config: Config) {
   if (!cold) return null;
   const p = JSON.parse(fs.readFileSync(process.env.PERF_COLD_PROOF_FILE!, 'utf8'));
   const measured = Date.parse(p.observedAtUtc);
   if (
-    p.target !== target ||
+    p.target !== config.target ||
+    (config.target === 'experiment' && (p.databaseMinCU !== config.minCU || p.databaseMaxCU !== config.maxCU)) ||
     p.trial !== Number(options.trial) ||
     p.appActive !== 0 ||
     p.appIdle !== 0 ||
@@ -430,7 +435,7 @@ async function runScenario(instance: Awaited<ReturnType<typeof contextFor>>, c: 
 
 async function main() {
   const c = configuration(),
-    proof = coldProof(c.target);
+    proof = coldProof(c);
   let failed = false;
   const args = ['--disable-breakpad'];
   const denied = blockedPatterns(c);
@@ -447,6 +452,7 @@ async function main() {
           const base = {
             schema: 1,
             target: c.target,
+            ...(c.target === 'experiment' ? { databaseMinCU: c.minCU, databaseMaxCU: c.maxCU } : {}),
             profile,
             scenario,
             infra: options.infra,

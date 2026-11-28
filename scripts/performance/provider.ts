@@ -14,6 +14,8 @@ type Config = {
   api: Target;
   neonProject: string;
   neonBranch: string;
+  expectedMinCU?: number;
+  expectedMaxCU?: number;
   sinceUtc: string;
   trial: number;
   firstRequestUtc?: string;
@@ -150,7 +152,7 @@ async function database(c: Config) {
     tokens = [auth.access_token, auth.id_token];
   }
   const base = 'https://console.neon.tech/api/v2/projects/' + encodeURIComponent(c.neonProject);
-  type Endpoint = { id: string; branch_id: string; type: string; current_state: string };
+  type Endpoint = { id: string; branch_id: string; type: string; current_state: string; autoscaling_limit_min_cu: number; autoscaling_limit_max_cu: number };
   let token = '',
     endpoint: Endpoint | undefined;
   for (const candidate of tokens) {
@@ -186,7 +188,11 @@ async function database(c: Config) {
     u.searchParams.set('cursor', r.pagination.cursor);
   } while (true);
   operations.sort((a, b) => date(a.start) - date(b.start));
-  return { idle: endpoint.current_state === 'idle', active: endpoint.current_state === 'active', operations };
+  if ((c.expectedMinCU !== undefined && endpoint.autoscaling_limit_min_cu !== c.expectedMinCU) ||
+      (c.expectedMaxCU !== undefined && endpoint.autoscaling_limit_max_cu !== c.expectedMaxCU))
+    throw Error('compute size differs from the trial configuration');
+  return { idle: endpoint.current_state === 'idle', active: endpoint.current_state === 'active',
+    minCU: endpoint.autoscaling_limit_min_cu, maxCU: endpoint.autoscaling_limit_max_cu, operations };
 }
 
 async function main() {
@@ -350,6 +356,8 @@ async function main() {
       apiIdle: zero,
       databaseIdle: neon.idle,
       databaseActive: neon.active,
+      databaseMinCU: neon.minCU,
+      databaseMaxCU: neon.maxCU,
       commonZeroUtc: stamp(lastZero),
       suspendFinishedUtc: suspend?.finish || null,
       coldReady: ready,

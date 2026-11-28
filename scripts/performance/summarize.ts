@@ -2,6 +2,8 @@ import readline from 'node:readline';
 
 interface Row {
   target: string;
+  databaseMinCU?: number;
+  databaseMaxCU?: number;
   profile: string;
   scenario: string;
   infra: string;
@@ -28,7 +30,10 @@ async function main() {
   for await (const line of readline.createInterface({ input: process.stdin })) {
     if (!line.trim()) continue;
     const r = JSON.parse(line) as Row,
-      key = [r.target, r.profile, r.scenario, r.infra, r.cache, r.chromium].join('|');
+      parts = [r.target, r.profile, r.scenario, r.infra, r.cache, r.chromium];
+    if (r.databaseMinCU !== undefined && r.databaseMaxCU !== undefined)
+      parts.push('cu-' + r.databaseMinCU + '-' + r.databaseMaxCU);
+    const key = parts.join('|');
     if (!/^[a-zA-Z0-9.|-]+$/.test(key)) throw Error('unknown aggregate labels');
     const rows = groups.get(key) || [];
     rows.push(r);
