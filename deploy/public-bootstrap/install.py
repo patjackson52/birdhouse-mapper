@@ -71,6 +71,11 @@ DO $$ BEGIN
  OR has_function_privilege('edge_reader','public.offline_field_properties()','EXECUTE')
  OR NOT has_function_privilege('authenticated','public.offline_field_properties()','EXECUTE')
  THEN RAISE EXCEPTION 'Offline scope privilege invariant failed'; END IF;
+ IF has_function_privilege('edge_reader','edge.media_id(text,jsonb)','EXECUTE')
+ OR has_function_privilege('edge_reader','edge.components(jsonb,jsonb)','EXECUTE')
+ OR (SELECT proowner FROM pg_proc WHERE oid='edge.media_id(text,jsonb)'::regprocedure)<>'edge_publisher'::regrole
+ OR (SELECT proowner FROM pg_proc WHERE oid='edge.components(jsonb,jsonb)'::regprocedure)<>'edge_publisher'::regrole
+ THEN RAISE EXCEPTION 'Statement-private media lookup invariant failed'; END IF;
 END $$;
 SET LOCAL ROLE edge_reader;
 SELECT edge.public_snapshot() IS NOT NULL;

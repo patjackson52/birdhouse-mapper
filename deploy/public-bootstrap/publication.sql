@@ -271,6 +271,54 @@ BEGIN
  RETURN result;
 END $$;
 
+-- One statement-private eligibility sequence serves every published media reference.
+CREATE OR REPLACE FUNCTION edge.media_id(value text, media_lookup jsonb)
+RETURNS text LANGUAGE sql IMMUTABLE STRICT
+SET search_path=pg_catalog,edge,pg_temp AS $$
+ SELECT CASE WHEN substring(value from '^https://([^/]+)') IN (
+   SELECT jsonb_array_elements_text(media_lookup->'hosts')
+ ) THEN (media_lookup->'byRef')->>edge.storage_reference(value) END
+$$;
+
+CREATE OR REPLACE FUNCTION edge.components(nodes jsonb, media_lookup jsonb) RETURNS jsonb LANGUAGE plpgsql STABLE
+SET search_path=pg_catalog,edge,pg_temp AS $$
+DECLARE result jsonb='[]'; node jsonb; props jsonb; normalized jsonb; arr jsonb; child jsonb; i integer; image_id text;
+BEGIN
+ IF jsonb_typeof(nodes)<>'array' THEN RETURN result; END IF;
+ FOR node IN SELECT value FROM jsonb_array_elements(nodes) LIMIT 50 LOOP
+   props=node->'props'; normalized=NULL;
+   CASE node->>'type'
+   WHEN 'RichText' THEN normalized=jsonb_build_object('type','RichText','text',
+     left(regexp_replace(coalesce(props->>'content',''),'<[^>]*>',' ','g'),20000));
+   WHEN 'ButtonGroup' THEN normalized=jsonb_build_object('type','ButtonGroup','buttons',
+     coalesce((SELECT jsonb_agg(jsonb_build_object('label',left(value->>'label',200),
+       'href',edge.safe_href(value->'href')))
+       FROM jsonb_array_elements(coalesce(props->'buttons','[]'))),'[]'));
+   WHEN 'Gallery' THEN normalized=jsonb_build_object('type','Gallery','images',
+     coalesce((WITH resolved AS MATERIALIZED (
+       SELECT image, pos, edge.media_id(image->>'url',media_lookup) id
+       FROM jsonb_array_elements(coalesce(props->'images','[]')) WITH ORDINALITY images(image,pos)
+     ) SELECT jsonb_agg(jsonb_build_object('mediaId',id,
+       'alt',left(image->>'alt',500),'caption',left(image->>'caption',1000)) ORDER BY pos)
+       FROM resolved WHERE id IS NOT NULL),'[]'));
+   WHEN 'ImageBlock' THEN
+     image_id=edge.media_id(props->>'url',media_lookup);
+     IF image_id IS NOT NULL THEN
+       normalized=jsonb_build_object('type','ImageBlock','mediaId',image_id,
+         'alt',left(props->>'alt',500),'caption',left(props->>'caption',1000));
+     END IF;
+   WHEN 'Columns' THEN
+     arr='[]'; FOR i IN 0..least(coalesce((props->>'columnCount')::int,2),4)-1 LOOP
+       child=props->('column-'||i); arr=arr||jsonb_build_array(edge.components(child,media_lookup));
+     END LOOP; normalized=jsonb_build_object('type','Columns','columns',arr);
+   WHEN 'Section' THEN result=result||edge.components(props->'content',media_lookup);
+   ELSE NULL;
+   END CASE;
+   IF normalized IS NOT NULL THEN result=result||jsonb_build_array(normalized); END IF;
+ END LOOP;
+ RETURN result;
+END $$;
+
 CREATE OR REPLACE FUNCTION edge.public_snapshot() RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path=pg_catalog,edge,public,extensions,pg_temp AS $$
  WITH scope AS (
@@ -284,6 +332,23 @@ SET search_path=pg_catalog,edge,public,extensions,pg_temp AS $$
    JOIN public.property_access_config a ON a.org_id=p.org_id AND a.property_id=p.id
    WHERE o.is_active AND p.is_active AND p.is_publicly_listed AND p.deleted_at IS NULL
      AND a.anon_access_enabled AND NOT a.password_protected
+ ), eligible AS MATERIALIZED (
+   -- The existing helper still performs every RLS, publication, ownership and moderation check.
+   SELECT m.id, m.bucket||'/'||m.path ref, m.pos
+   FROM edge.eligible_media() WITH ORDINALITY AS m(id,bucket,path,source_type,pos)
+   WHERE EXISTS (SELECT 1 FROM scope)
+ ), media_state AS MATERIALIZED (
+   SELECT jsonb_build_object(
+     'hosts',coalesce((SELECT to_jsonb(media_hosts) FROM edge.site),'[]'::jsonb),
+     'byRef',coalesce((
+       SELECT jsonb_object_agg(first_match.ref,first_match.id)
+       FROM (
+         SELECT DISTINCT ON (ref) ref,id FROM eligible ORDER BY ref,pos
+       ) first_match
+     ),'{}'::jsonb)
+   ) lookup,
+   coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'contentType','image/webp') ORDER BY pos)
+     FROM eligible),'[]'::jsonb) manifest
  ), boundary AS (
    SELECT s.id,(SELECT feature->'geometry' FROM jsonb_array_elements(g.geojson->'features') feature
      WHERE feature->'geometry'->>'type' IN ('Polygon','MultiPolygon') LIMIT 1) geometry
@@ -312,7 +377,7 @@ SET search_path=pg_catalog,edge,public,extensions,pg_temp AS $$
    'landing',jsonb_build_object('published',coalesce(jsonb_typeof(s.puck_pages->'/')='object',false),
      'title',coalesce(edge.published_headline(s.puck_pages->'/'->'content'),s.name),
      'subtitle',coalesce((SELECT props->>'subtitle' FROM hero),s.description),
-     'brand',s.org_name,'heroMediaId',(SELECT edge.media_id(props->>'backgroundImageUrl') FROM hero),
+     'brand',s.org_name,'heroMediaId',(SELECT edge.media_id(props->>'backgroundImageUrl',ms.lookup) FROM hero),
      'announcement',(SELECT left(regexp_replace(node->'props'->>'text','<[^>]*>',' ','g'),2000)
        FROM jsonb_array_elements(coalesce(s.puck_root->'content','[]')) node
        WHERE node->>'type'='AnnouncementBar' LIMIT 1),
@@ -321,18 +386,18 @@ SET search_path=pg_catalog,edge,public,extensions,pg_temp AS $$
        WHERE node->>'type'='SimpleFooter' LIMIT 1),
      'logoMediaId',edge.media_id(coalesce(nullif((SELECT node->'props'->>'logoUrl'
        FROM jsonb_array_elements(coalesce(s.puck_root->'content','[]')) node
-       WHERE node->>'type'='HeaderBar' LIMIT 1),''),nullif(s.logo_url,''),s.org_logo)),
+       WHERE node->>'type'='HeaderBar' LIMIT 1),''),nullif(s.logo_url,''),s.org_logo),ms.lookup),
      'ctaLabel',(SELECT props->>'ctaLabel' FROM hero),
      'ctaHref',(SELECT edge.safe_href(props->'ctaHref') FROM hero),
-     'components',edge.components(s.puck_pages->'/'->'content')),
+     'components',edge.components(s.puck_pages->'/'->'content',ms.lookup)),
    'markers',coalesce((SELECT jsonb_agg(to_jsonb(m) ORDER BY m.id) FROM markers m),'[]'),
    'types',coalesce((SELECT jsonb_agg(jsonb_build_object('id',t.id,'name',t.name,
      'icon',CASE WHEN t.icon->>'set'='emoji' AND length(t.icon->>'name')<=16
        OR t.icon->>'set'='lucide' AND t.icon->>'name'='Birdhouse'
        THEN jsonb_build_object('set',t.icon->>'set','name',t.icon->>'name') ELSE NULL END,'sort_order',t.sort_order))
      FROM public.item_types t WHERE t.org_id=s.org_id AND t.id IN (SELECT item_type_id FROM markers)),'[]'),
-   'media',coalesce((SELECT jsonb_agg(jsonb_build_object('id',id,'contentType','image/webp')) FROM edge.eligible_media()),'[]')
- ) FROM scope s
+   'media',ms.manifest
+ ) FROM scope s CROSS JOIN media_state ms
 $$;
 
 CREATE OR REPLACE FUNCTION edge.public_media(wanted text) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER
@@ -352,6 +417,8 @@ SET search_path=pg_catalog,edge,public,pg_temp AS $$
      AND a.anon_access_enabled AND NOT a.password_protected)
 $$;
 
+ALTER FUNCTION edge.media_id(text,jsonb) OWNER TO edge_publisher;
+ALTER FUNCTION edge.components(jsonb,jsonb) OWNER TO edge_publisher;
 ALTER FUNCTION edge.storage_reference(text) OWNER TO edge_publisher;
 ALTER FUNCTION edge.media_urls(jsonb) OWNER TO edge_publisher;
 ALTER FUNCTION edge.safe_href(jsonb) OWNER TO edge_publisher;
@@ -367,5 +434,6 @@ REVOKE EXECUTE ON FUNCTION edge.public_media(text) FROM edge_reader;
 GRANT EXECUTE ON FUNCTION edge.public_snapshot() TO edge_reader,edge_encoder;
 GRANT EXECUTE ON FUNCTION edge.public_media(text) TO edge_encoder;
 GRANT EXECUTE ON FUNCTION edge.public_redirect(text) TO edge_reader;
+DROP FUNCTION IF EXISTS edge.public_snapshot_dedup();
 REVOKE CREATE ON SCHEMA edge FROM edge_publisher;
 COMMIT;
