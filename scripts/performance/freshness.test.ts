@@ -8,7 +8,8 @@ function input(ms = 10): TrialObservation {
   const client = (cohort: ClientObservation['cohort']): ClientObservation => ({ cohort,
     ...(cohort === 'fresh' ? { arrivalClass: 'after' as const } : {}), route: 'map', colo: 'SJC',
     started: point(cohort === 'connected' ? -100 : 0.5), visible: point(ms), observedUntil: point(Math.max(ms, 0)),
-    outcome: 'visible', unchangedLargeBytes: 0,
+    outcome: 'visible', unchangedLargeBytes: 0, pushObserved: cohort === 'connected' ? true : null, receiptMatched: true,
+    offlineSince: cohort === 'reconnecting' ? point(-10) : null,
     checks: { currentChecked: true, versionMatched: true, bindingMatched: true, fieldsMatched: true, changedMediaDecoded: true, renderConfirmed: true } });
   return { phases: { commitConfirmed: point(0), snapshotReady: point(0.1), pointerPublished: point(0.2) },
     clients: [client('connected'), client('fresh'), client('reconnecting')] };

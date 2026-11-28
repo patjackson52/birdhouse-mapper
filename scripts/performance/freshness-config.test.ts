@@ -1,0 +1,34 @@
+import {describe,it,expect} from 'vitest';
+import {freshnessConfig,mutationFor,canonicalMarker} from './freshness-config';
+import {UPDATE_CACHE_ORIGIN} from './target-guards';
+const id=(n:number)=>String(n).padStart(8,'0')+'-1111-4111-8111-111111111111';
+function raw() {
+  const markers=Array.from({length:8},(_,i)=>({id:id(i+10),name:'Synthetic '+i,status:'active',latitude:50+i/1000,longitude:-100}));
+  const marker=markers[7];
+  return {target:'update-cache',protocol:'durable-public-v1',origin:UPDATE_CACHE_ORIGIN,apiOrigin:'https://fairbanks-compat-cache-89400879355.us-east1.run.app',
+    credentials:{anonKey:'synthetic-anon-key-value',accessToken:'synthetic-access-token',publicationSecret:'synthetic-publication-fence'},
+    fixture:{runId:id(1),orgId:id(2),propertyId:id(3),itemId:marker.id,itemTypeId:id(4),
+      initialRecord:{...marker,org_id:id(2),property_id:id(3),item_type_id:id(4)},expectedMarkers:markers,
+      positions:[{latitude:50,longitude:-100},{latitude:50.002,longitude:-100.001}]},profile:'desktop',location:'local'};
+}
+describe('staging-only normal freshness plan',()=>{
+  it('accepts only the supplied new origin/API and own guarded eight-marker fixture',()=>{
+    expect(freshnessConfig(raw()).markerNames).toHaveLength(8);
+    for(const patch of [{origin:'https://fairbanks-eagle-performance.patjackson52.workers.dev'},
+      {apiOrigin:'https://fairbanks-compat-perf-89400879355.us-east1.run.app'}, {target:'production'}, {location:'remote'}])
+      expect(()=>freshnessConfig({...raw(),...patch})).toThrow();
+    const r=raw();r.fixture.initialRecord.org_id=id(999);expect(()=>freshnessConfig(r)).toThrow();
+  });
+  it('declares exactly fifty name, thirty status and twenty position changes with no no-op',()=>{
+    const c=freshnessConfig(raw()),counts:Record<string,number>={};let marker=c.marker;
+    for(let trial=1;trial<=100;trial++){const p=mutationFor(c,marker,trial);counts[p.operation]=(counts[p.operation]||0)+1;
+      expect(p.expected).not.toEqual(marker);marker=p.expected;}
+    expect(counts).toEqual({'marker-name':50,'marker-status':30,'marker-position':20});
+  });
+  it('rejects a missing, extra, cross-property or noncanonical write representation',()=>{
+    const r=raw(),c=freshnessConfig(r);
+    expect(canonicalMarker([r.fixture.initialRecord],c,c.marker)).toEqual(c.marker);
+    for(const result of [[],[r.fixture.initialRecord,r.fixture.initialRecord],[{...r.fixture.initialRecord,status:'planned'}],
+      [{...r.fixture.initialRecord,property_id:id(999)}]])expect(()=>canonicalMarker(result,c,c.marker)).toThrow();
+  });
+});

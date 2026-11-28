@@ -1,6 +1,7 @@
 import type { BrowserContext, CDPSession } from '@playwright/test';
 
 type Transfer = {
+  componentHash?: string;
   category: string;
   initiator: string;
   start: number;
@@ -26,6 +27,10 @@ type Totals = {
   firstMs: number;
   lastMs: number;
 };
+function componentHash(raw: string) {
+  if (!URL.canParse(raw)) return undefined;
+  return /^\/public\/map\/body\/([a-f0-9]{64})\.json$/.exec(new URL(raw).pathname)?.[1];
+}
 
 function classify(raw: string, type = '', action = false) {
   if (!raw || !URL.canParse(raw)) return 'unknown';
@@ -58,7 +63,7 @@ export class PageNetwork {
   private offset = 0;
   private readonly docs: { started: number; response?: number; status?: number }[] = [];
   private readonly encodings = new Set(['gzip', 'br', 'deflate', 'zstd']);
-  private readonly workerTransfers: { category: string; start: number; end?: number; responseBytes?: number }[] =
+  private readonly workerTransfers: { category: string; componentHash?: string; start: number; end?: number; responseBytes?: number }[] =
     [];
   constructor(cdp: CDPSession, ctx: BrowserContext) {
     ctx.on('request', (request) => {
@@ -66,6 +71,7 @@ export class PageNetwork {
       const started = Date.now();
       const transfer = {
         category: classify(request.url(), request.resourceType()),
+        componentHash: componentHash(request.url()),
         start: started,
         end: undefined as number | undefined,
         responseBytes: undefined as number | undefined,
@@ -103,6 +109,7 @@ export class PageNetwork {
       const initiatorURL = e.initiator.url || e.initiator.stack?.callFrames?.[0]?.url;
       const action = Object.keys(e.request.headers).some((k) => k.toLowerCase() === 'next-action');
       const transfer: Transfer = {
+        componentHash: componentHash(e.request.url),
         category: classify(e.request.url, e.type, action),
         optionalPlatformTelemetry:
           URL.canParse(e.request.url) && new URL(e.request.url).pathname === '/_vercel/speed-insights/script.js',
@@ -176,6 +183,17 @@ export class PageNetwork {
       }
       this.active.delete(e.requestId);
     });
+  }
+  unchangedPublicBytes(hashes: ReadonlySet<string>, start: number, stop: number) {
+    // Hashes are kept in memory only. Count actual encoded page-network bytes, excluding
+    // a service-worker response envelope so its underlying fetch is not double counted.
+    const page = this.transfers.reduce((sum,t) => sum + (t.componentHash && hashes.has(t.componentHash) &&
+      t.start >= start && t.start <= stop && !t.fromCache && !t.fromWorker
+      ? t.end !== undefined && t.end <= stop && t.transferred !== undefined ? t.transferred
+        : t.bytes.reduce((n,b) => n + (b.at <= stop ? b.count : 0),0)
+      : 0),0);
+    return page + this.workerTransfers.reduce((sum,t) => sum + (t.componentHash && hashes.has(t.componentHash) &&
+      t.start >= start && t.start <= stop && t.end !== undefined && t.end <= stop ? t.responseBytes || 0 : 0),0);
   }
   report(start: number, stop: number) {
     const cachePolicies: Record<string, number> = {},

@@ -28,6 +28,13 @@ describe('new measurement target boundaries', () => {
     expect(next).not.toContain(new URL(UPDATE_CACHE_ORIGIN).hostname);
     expect(() => blockedHostPatterns('update-cache', ['bad/host'])).toThrow();
   });
+  it('admits final only with the actual authoritative criterion and private property pin', () => {
+    const final={...browser,series:'update-cache-final',publicCriterion:'current-fields-v1',expectedProperty:'11111111-1111-4111-8111-111111111111'};
+    expect(()=>assertBrowserScope(final,'direct-map')).not.toThrow();
+    expect(()=>assertBrowserScope({...final,publicCriterion:'version-badge'},'direct-map')).toThrow();
+    expect(()=>assertBrowserScope({...final,expectedProperty:''},'direct-map')).toThrow();
+    expect(()=>assertBrowserScope({...final,series:'update-cache-baseline'},'direct-map')).toThrow();
+  });
   it('rejects an original provider resource before any control-plane access', () => {
     expect(() => assertProviderScope(provider)).not.toThrow();
     expect(() => assertProviderScope({ ...provider, web: { service: 'fairbanks-perf', revision: 'fairbanks-perf-00004-test' } })).toThrow();

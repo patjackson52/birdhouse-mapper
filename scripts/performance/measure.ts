@@ -5,6 +5,7 @@ import ts from 'typescript';
 import { PageNetwork } from './network';
 import { retainedRefresh } from './retained-session';
 import { assertBrowserScope, blockedHostPatterns, type MeasurementSeries, type PerformanceTarget } from './target-guards';
+import { preparedProbeScript, observePreparedNetwork } from './prepared-client';
 
 const scenarios = [
   'landing',
@@ -38,8 +39,11 @@ type Config = {
   mapNavSelector?: string;
   signinSelector?: string;
   additionalBlockedHosts?: string[];
+  publicCriterion?: 'current-fields-v1';
+  expectedProperty?: string;
 };
 type Readings = { marks: Record<string, number>; markerCount: number; tileCoverage: number; path: string;
+  publicReadiness?: { currentChecked: boolean; versionMatched: boolean; bindingMatched: boolean; fieldsMatched: boolean; renderConfirmed: boolean };
   visualPaint?: { supported: boolean; matchedPrimary: boolean; positiveRenderTime: boolean } };
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const options = Object.fromEntries(process.argv.slice(2).map((arg) => arg.split('=', 2)));
@@ -79,6 +83,10 @@ function configuration(): Config {
   const u = new URL(c.origin);
   if (u.origin !== c.origin || u.username || u.password) throw Error('origin');
   assertBrowserScope(c, scenario);
+  if (c.publicCriterion && (c.publicCriterion !== 'current-fields-v1' || !c.expectedProperty ||
+      !['fixture','update-cache'].includes(c.target) || !['landing','direct-map'].includes(scenario) ||
+      (scenario === 'landing' && options.visualCriterion !== 'lcp-paint-v1') || fs.statSync(filename).mode & 0o077))
+    throw Error('prepared-public method scope');
   const production = ['fairbankseagle.org', 'www.fairbankseagle.org'].includes(u.hostname);
   if (
     production !== (c.target === 'production') ||
@@ -218,6 +226,7 @@ async function contextFor(browser: Awaited<ReturnType<typeof chromium.launch>>, 
     if (forbiddenDependency(r.url(), matchers)) forbiddenTimes.push(Date.now());
   });
   if (scenario === 'protected') await ctx.addCookies(config.cookies!);
+  if (config.publicCriterion) await ctx.addInitScript({ content: preparedProbeScript(config.expectedProperty!) });
   const settings = {
     expected: config.expectedMarkers,
     member: scenario === 'protected' ? config.memberText : '',
@@ -225,6 +234,7 @@ async function contextFor(browser: Awaited<ReturnType<typeof chromium.launch>>, 
     visual: config.visualSelector || hero,
     nav: config.mapNavSelector || mapNav,
     ...(options.visualCriterion ? { visualCriterion: options.visualCriterion } : {}),
+    ...(config.publicCriterion ? { publicCriterion: config.publicCriterion } : {}),
   };
   const feedbackTimes: { t: number; painted: boolean }[] = [];
   if (scenario.endsWith('sign-in')) {
@@ -272,6 +282,7 @@ async function contextFor(browser: Awaited<ReturnType<typeof chromium.launch>>, 
   const page = await ctx.newPage(),
     cdp = await ctx.newCDPSession(page);
   const net = new PageNetwork(cdp, ctx);
+  if (config.publicCriterion) observePreparedNetwork(ctx,page,config.origin);
   await cdp.send('Network.enable');
   // CDP blocked URL patterns preserve the normal HTTP cache; Playwright route interception disables it.
   if (globs.length)
@@ -371,6 +382,8 @@ async function runScenario(instance: Awaited<ReturnType<typeof contextFor>>, c: 
   );
   if (options.visualCriterion && (!read.visualPaint?.supported || !read.visualPaint.matchedPrimary || !read.visualPaint.positiveRenderTime))
     throw Error('primary visual paint not verified');
+  if (c.publicCriterion && (!read.publicReadiness || !Object.values(read.publicReadiness).every(Boolean)))
+    throw Error('authoritative public readiness not verified');
   const first = net.report(start, end);
   if (navigationResponse >= start && navigationResponse <= end)
     first.documentTtfbMs = rounded(navigationResponse - start);
@@ -419,6 +432,7 @@ async function runScenario(instance: Awaited<ReturnType<typeof contextFor>>, c: 
   };
   return {
     ready: true,
+    ...(c.publicCriterion ? { publicReadiness: read.publicReadiness } : {}),
     ...(options.visualCriterion ? { visualPaint: read.visualPaint } : {}),
     ...(options.verifyExpiredRefresh === 'yes'
       ? { retainedSession: retainedRefresh(c.cookies!, await instance.ctx.cookies(), start, Date.now()) }
@@ -464,6 +478,7 @@ async function main() {
             schema: 1,
             target: c.target,
             ...(c.series ? { series: c.series } : {}),
+            ...(c.publicCriterion ? { publicCriterion: c.publicCriterion } : {}),
             ...(['experiment', 'update-cache'].includes(c.target)
               ? { databaseMinCU: c.minCU, databaseMaxCU: c.maxCU, projectionVersion: c.projectionVersion }
               : {}),

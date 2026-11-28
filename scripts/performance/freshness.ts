@@ -17,6 +17,10 @@ export type ClientObservation = {
   started: TimeRange; visible: TimeRange | null; observedUntil: TimeRange;
   outcome: 'visible' | 'timeout' | 'failed'; checks: ClientChecks;
   unchangedLargeBytes: number;
+  pushObserved: boolean | null;
+  receiptMatched: boolean | null;
+  offlineSince: TimeRange | null;
+  networkObservedUntil?: TimeRange;
 };
 export type TrialObservation = { phases: PhaseTimes; clients: ClientObservation[]; publicationRecovered?: boolean };
 export type FreshnessRow = TrialMetadata & {
@@ -25,6 +29,10 @@ export type FreshnessRow = TrialMetadata & {
   clientVisible: TimeRange | null; observedUntil: TimeRange; checks: ClientChecks;
   outcome: 'visible' | 'timeout' | 'failed'; phaseComplete: boolean; unchangedLargeBytes: number;
   publicationRecovered: boolean;
+  pushObserved: boolean | null;
+  receiptMatched: boolean | null;
+  offlineSince: TimeRange | null; offlineDuration: DelayRange | null;
+  networkObservedUntil: TimeRange;
   commitToVisible: DelayRange; clientStartToVisible: DelayRange | null;
 };
 const inSet = (value: string, allowed: readonly string[]) => { if (!allowed.includes(value)) throw Error('unknown freshness label'); };
@@ -81,9 +89,18 @@ export function freshnessRows(m: TrialMetadata, input: TrialObservation): Freshn
     if (c.cohort === 'fresh') inSet(c.arrivalClass || '', ['before', 'during', 'after']);
     else if (c.arrivalClass) throw Error('unexpected arrival classification');
     if (!Number.isSafeInteger(c.unchangedLargeBytes) || c.unchangedLargeBytes < 0) throw Error('invalid unchanged-byte count');
+    if (c.cohort === 'connected' ? typeof c.pushObserved !== 'boolean' : c.pushObserved !== null)
+      throw Error('invalid push observation');
+    if (c.receiptMatched !== null && typeof c.receiptMatched !== 'boolean') throw Error('invalid receipt proof');
     const proof = checks(c.checks), started = range(c.started), until = range(c.observedUntil);
+    const networkObservedUntil = c.networkObservedUntil ? range(c.networkObservedUntil) : until;
+    if (networkObservedUntil.upperMs < until.lowerMs) throw Error('network window ends before visibility observation');
+    const offlineSince = c.offlineSince ? range(c.offlineSince) : null;
+    if (c.cohort === 'reconnecting' ? !offlineSince || offlineSince.lowerMs > started.upperMs : offlineSince !== null)
+      throw Error('invalid offline interval');
     if (until.upperMs < started.lowerMs) throw Error('observation ends before client starts');
-    const visible = c.outcome === 'visible' && Object.values(proof).every(Boolean) && c.visible ? range(c.visible) : null;
+    const visible = c.outcome === 'visible' && Object.values(proof).every(Boolean) &&
+      (c.cohort !== 'connected' || c.pushObserved === true) && c.visible ? range(c.visible) : null;
     if (visible && visible.lowerMs > until.upperMs) throw Error('visibility occurs after observation');
     if (visible && visible.upperMs < started.lowerMs) throw Error('visibility precedes client start');
     const outcome = c.outcome === 'visible' && !visible ? 'failed' : c.outcome;
@@ -92,6 +109,10 @@ export function freshnessRows(m: TrialMetadata, input: TrialObservation): Freshn
       phases, clientStarted: started, clientVisible: visible, observedUntil: until, checks: proof, outcome,
       phaseComplete: !!phases.snapshotReady && !!phases.pointerPublished, unchangedLargeBytes: c.unchangedLargeBytes,
       publicationRecovered: input.publicationRecovered === true,
+      pushObserved: c.pushObserved,
+      receiptMatched: c.receiptMatched,
+      offlineSince, offlineDuration: offlineSince ? difference(offlineSince,started,until) : null,
+      networkObservedUntil,
       commitToVisible: difference(phases.commitConfirmed, visible, until),
       clientStartToVisible: c.cohort === 'connected' ? null : difference(started, visible, until) };
   });
@@ -140,7 +161,15 @@ export function summarizeFreshness(rows: FreshnessRow[]) {
         !Number.isSafeInteger(r.unchangedLargeBytes) || r.unchangedLargeBytes < 0)
       throw Error('invalid freshness counts');
     const commit = range(r.phases.commitConfirmed), started = range(r.clientStarted), until = range(r.observedUntil);
+    if (range(r.networkObservedUntil).upperMs < until.lowerMs) throw Error('invalid network window');
     const visible = r.clientVisible ? range(r.clientVisible) : null;
+    const offlineSince = r.offlineSince ? range(r.offlineSince) : null;
+    if (r.cohort === 'reconnecting') {
+      if (!offlineSince || offlineSince.lowerMs > started.upperMs) throw Error('invalid reconnect outage');
+      const outage = difference(offlineSince,started,until);
+      if (!r.offlineDuration || outage.lowerMs !== r.offlineDuration.lowerMs || outage.upperMs !== r.offlineDuration.upperMs)
+        throw Error('offline interval disagrees with witnesses');
+    } else if (offlineSince !== null || r.offlineDuration !== null) throw Error('unexpected offline interval');
     if (until.upperMs < started.lowerMs || (visible && (visible.lowerMs > until.upperMs || visible.upperMs < started.lowerMs)))
       throw Error('invalid client observation order');
     if (r.phases.snapshotReady) range(r.phases.snapshotReady);
@@ -148,6 +177,9 @@ export function summarizeFreshness(rows: FreshnessRow[]) {
     if (r.outcome === 'visible' && (!visible || !Object.values(r.checks).every(Boolean))) throw Error('unverified visible state');
     if (r.outcome !== 'visible' && visible) throw Error('unexpected successful visibility clock');
     if (r.phaseComplete !== (!!r.phases.snapshotReady && !!r.phases.pointerPublished)) throw Error('incorrect phase completeness');
+    if (r.cohort === 'connected' ? typeof r.pushObserved !== 'boolean' || r.outcome === 'visible' && !r.pushObserved : r.pushObserved !== null)
+      throw Error('invalid push proof');
+    if (r.receiptMatched !== null && typeof r.receiptMatched !== 'boolean') throw Error('invalid receipt proof');
     const expected = difference(commit, visible, until);
     if (expected.lowerMs !== r.commitToVisible.lowerMs || expected.upperMs !== r.commitToVisible.upperMs)
       throw Error('freshness duration disagrees with witnesses');
@@ -169,9 +201,13 @@ export function summarizeFreshness(rows: FreshnessRow[]) {
     failures: data.filter((r) => r.outcome === 'failed').length,
     incompletePhases: data.filter((r) => !r.phaseComplete).length,
     recoveredPublications: data.filter((r) => r.publicationRecovered).length,
+    pushObserved: data.filter((r) => r.pushObserved === true).length,
+    receiptMismatches: data.filter((r) => r.receiptMatched === false).length,
+    receiptUnknown: data.filter((r) => r.receiptMatched === null).length,
     operationCounts: Object.fromEntries(operations.map((op) => [op, data.filter((r) => r.operation === op).length]).filter(([, n]) => n)),
     unchangedLargeBytes: data.reduce((n, r) => n + r.unchangedLargeBytes, 0),
     commitToVisible: describe(data.map((r) => r.commitToVisible)),
     clientStartToVisible: describe(data.flatMap((r) => r.clientStartToVisible ? [r.clientStartToVisible] : [])),
+    offlineDuration: describe(data.flatMap((r) => r.offlineDuration ? [r.offlineDuration] : [])),
   }));
 }

@@ -9,14 +9,17 @@
     | 'markers'
     | 'tiles'
     | 'mapReady'
+    | 'publicCurrent'
     | 'member';
   type Clock = Partial<Record<Marker, number>>;
   type VisualPaint = { supported: boolean; matchedPrimary: boolean; positiveRenderTime: boolean };
-  type Settings = { expected: number; member: string; headline: string; visual: string; nav: string; visualCriterion?: string };
+  type PublicReadiness = { currentChecked: boolean; versionMatched: boolean; bindingMatched: boolean; fieldsMatched: boolean; renderConfirmed: boolean };
+  type Settings = { expected: number; member: string; headline: string; visual: string; nav: string; visualCriterion?: string; publicCriterion?: string };
   const w = window as unknown as Window & {
     __perfSettings: Settings;
-    __perfRead: () => { marks: Clock; markerCount: number; tileCoverage: number; path: string; visualPaint?: VisualPaint };
+    __perfRead: () => { marks: Clock; markerCount: number; tileCoverage: number; path: string; visualPaint?: VisualPaint; publicReadiness?: PublicReadiness };
     __perfReset: () => void;
+    __perfPrepared?: { read: () => { ready: boolean; checks: PublicReadiness } };
   };
   const settings = w.__perfSettings;
   let marks: Clock = {};
@@ -93,19 +96,23 @@
   const mapSelector = '[data-perf-map],.leaflet-container';
   const frame = (token: number) => {
     if (token !== generation) return;
+    const prepared = settings.publicCriterion ? w.__perfPrepared?.read() : undefined;
+    const publicReady = !settings.publicCriterion || prepared?.ready === true;
+    if (settings.publicCriterion && publicReady) mark('publicCurrent');
     if (!marks.landing && !marks.mapReady && location.pathname === '/') {
       if (!marks.headline && first(settings.headline)?.textContent?.trim()) mark('headline');
       if (!marks.navigation && first(settings.nav)) mark('navigation');
-      if (!marks.visual) {
+      if (!marks.visual || (settings.publicCriterion && requirePaint)) {
         const visuals = Array.from(document.querySelectorAll(settings.visual)).filter(visible);
         if (requirePaint) {
           const times = visuals.map(paintedVisual).filter((v): v is number => v !== null);
           if (times.length) marks.visual = Math.min(...times);
+          else if (settings.publicCriterion) delete marks.visual;
         } else if (visuals.some(decodedVisual)) mark('visual');
       }
-      if (marks.headline && marks.navigation && marks.visual) {
+      if (marks.headline && marks.navigation && marks.visual && publicReady) {
         // LCP delivery is asynchronous; use the actual reported paint, not observer-delivery time.
-        if (requirePaint) marks.landing = Math.max(marks.headline, marks.navigation, marks.visual);
+        if (requirePaint && !settings.publicCriterion) marks.landing = Math.max(marks.headline, marks.navigation, marks.visual);
         else mark('landing');
       }
     }
@@ -136,7 +143,7 @@
       const interactive = map.querySelector(
         '.leaflet-interactive,a[data-perf-marker][href],[data-perf-marker] a[href],[data-perf-marker][tabindex],[data-perf-marker] button,button[data-perf-marker]',
       );
-      if (markerCount === settings.expected && tileCoverage >= 6 && interactive) mark('mapReady');
+      if (markerCount === settings.expected && tileCoverage >= 6 && interactive && publicReady) mark('mapReady');
     }
     if (settings.member && !marks.member && location.pathname === '/org/members') {
       const memberRow = Array.from(document.querySelectorAll('table tbody tr,[data-perf-member-row]')).find(
@@ -160,6 +167,9 @@
     requestAnimationFrame(() => frame(generation));
   };
   w.__perfRead = () => ({ marks: { ...marks }, markerCount, tileCoverage, path: location.pathname,
+    ...(settings.publicCriterion ? { publicReadiness: (()=>{const c=w.__perfPrepared?.read().checks;
+      return { currentChecked:c?.currentChecked===true,versionMatched:c?.versionMatched===true,bindingMatched:c?.bindingMatched===true,
+        fieldsMatched:c?.fieldsMatched===true,renderConfirmed:c?.renderConfirmed===true };})() } : {}),
     ...(requirePaint ? { visualPaint: { supported: paintSupported, matchedPrimary: !!marks.visual, positiveRenderTime: !!marks.visual } } : {}) });
   w.__perfReset();
 })();

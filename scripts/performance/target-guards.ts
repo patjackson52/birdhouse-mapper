@@ -6,16 +6,22 @@ export const UPDATE_CACHE_BRANCH = 'fairbanks-cache-20261128';
 type BrowserScope = {
   target: string; origin: string; series?: string; minCU?: number; maxCU?: number;
   projectionVersion?: string; cookies?: unknown; memberText?: string; qrPath?: string;
+  publicCriterion?: string; expectedProperty?: string;
 };
 export function assertBrowserScope(c: BrowserScope, scenario: string) {
   if (c.series && !['update-cache-baseline', 'update-cache-final'].includes(c.series))
     throw Error('unknown measurement series');
   if (c.origin === UPDATE_CACHE_ORIGIN && c.target !== 'update-cache') throw Error('reserved update-cache origin');
   if (c.target !== 'update-cache') return;
-  if (c.origin !== UPDATE_CACHE_ORIGIN || c.series !== 'update-cache-baseline')
-    throw Error('update-cache baseline scope');
+  if (c.origin !== UPDATE_CACHE_ORIGIN || !['update-cache-baseline','update-cache-final'].includes(c.series||''))
+    throw Error('update-cache measurement scope');
+  if (c.series === 'update-cache-final' && (c.publicCriterion !== 'current-fields-v1' ||
+      !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(c.expectedProperty||'')))
+    throw Error('authoritative prepared-public criterion required');
+  if (c.series === 'update-cache-baseline' && (c.publicCriterion || c.expectedProperty))
+    throw Error('baseline criterion remains frozen');
   if (!['landing', 'direct-map'].includes(scenario) || c.cookies || c.memberText || c.qrPath)
-    throw Error('anonymous update-cache baseline only');
+    throw Error('anonymous update-cache measurements only');
   if (c.minCU !== 0.25 || c.maxCU !== 2 || c.projectionVersion !== 'deduplicated')
     throw Error('update-cache baseline configuration');
 }
