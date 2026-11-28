@@ -55,7 +55,10 @@ export function needsPublicationFence(url, method) {
   if (/^\/rest\/v1\/rpc\/(?:check_permission|get_author_cards|is_anon_update|offline_field_scope|offline_field_properties|user_active_org_ids|user_org_admin_org_ids|is_platform_admin)$/.test(url)) return false;
   if (method === 'POST' && url === '/rest/v1/rpc/log_scan') return false;
   if (/^\/storage\/v1\/object\/(?:public\/|sign\/)?vault-private(?:\/|\?|$)/.test(url)) return false;
-  if (method==='DELETE' && /^\/auth\/v1\/admin\/users(?:\/|$)/.test(url)) return true;
+  // Public author/profile changes can originate in GoTrue's signup/user hooks.
+  // Session token/refresh/logout paths do not publish business presentation.
+  if (!['GET','HEAD','OPTIONS'].includes(method) &&
+      /^\/auth\/v1\/(?:signup|user|invite|admin\/users)(?:\/|\?|$)/.test(url)) return true;
   return /^\/(rest|storage)\/v1(?:\/|$)/.test(url) && (
     !['GET','HEAD','OPTIONS'].includes(method) || /^\/rest\/v1\/rpc\//.test(url));
 }

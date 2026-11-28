@@ -22,6 +22,18 @@ test('publication writes include offline REST, storage and RPC without warming a
     PUBLIC_EDGE_FENCE_SECRET:'x'.repeat(32)}));
 });
 
+test('profile-producing auth operations acquire publication intents while refresh and reads remain independent', () => {
+  for (const [path,method] of [
+    ['/auth/v1/signup','POST'], ['/auth/v1/user','PUT'], ['/auth/v1/invite','POST'],
+    ['/auth/v1/admin/users','POST'], ['/auth/v1/admin/users/fixture','PUT'],
+    ['/auth/v1/admin/users/fixture?should_soft_delete=false','DELETE'],
+  ]) assert.equal(needsPublicationFence(path,method),true);
+  for (const [path,method] of [
+    ['/auth/v1/token?grant_type=password','POST'], ['/auth/v1/token?grant_type=refresh_token','POST'],
+    ['/auth/v1/logout','POST'], ['/auth/v1/user','GET'], ['/auth/v1/admin/users','GET'],
+  ]) assert.equal(needsPublicationFence(path,method),false);
+});
+
 test('write remains fenced until full upstream completion; failed acquisition never forwards', async t => {
   const {default:http}=await import('node:http');
   const {Readable,Writable}=await import('node:stream');
