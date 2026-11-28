@@ -40,7 +40,11 @@ async function main() {
             : p === '/org/members' && req.headers.cookie?.includes('fixture=valid')
               ? '<table><tbody><tr><td>' + syntheticMember + '</td></tr></tbody></table>'
               : 'unavailable';
-    res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' });
+    res.writeHead(200, {
+      'content-type': 'text/html',
+      'cache-control': 'no-store',
+      ...(p === '/' ? { 'content-security-policy': "default-src 'self'; script-src 'self'" } : {}),
+    });
     res.end('<!doctype html><meta name="viewport" content="width=device-width">' + body);
   });
   server.listen(0, '127.0.0.1');

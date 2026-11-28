@@ -133,8 +133,20 @@ async function reading(page: Page) {
   return page.evaluate<Readings>('window.__perfRead()');
 }
 async function waitMark(page: Page, key: string) {
-  await page.waitForFunction('window.__perfRead?.().marks.' + key, undefined, { timeout: readyTimeout });
-  return reading(page);
+  const deadline = Date.now() + readyTimeout;
+  while (Date.now() < deadline) {
+    // The application CSP forbids the inline eval used by Playwright's waitForFunction.
+    // Read the page's recorded animation-frame timestamps without relaxing that policy.
+    try {
+      const r = await page.evaluate<Readings | null>('window.__perfRead?.() ?? null');
+      if (r?.marks[key]) return r;
+    } catch (error) {
+      if (!(error instanceof Error && /execution context was destroyed|cannot find context/i.test(error.message)))
+        throw error;
+    }
+    await wait(30);
+  }
+  throw Error('readiness timeout');
 }
 const rounded = (v: number) => Math.round(v);
 const mapNav = 'a[href="/map"],a[href^="/map?"],[data-perf-map-link]';
@@ -351,14 +363,11 @@ async function runScenario(instance: Awaited<ReturnType<typeof contextFor>>, c: 
     await page.mouse.down();
     await page.mouse.move(x + 35, y + 8, { steps: 4 });
     try {
-      await page.waitForFunction(
-        ({ value }) => {
-          const surface = document.querySelector('[data-perf-pan-plane],.leaflet-map-pane');
-          return surface && getComputedStyle(surface).transform !== value;
-        },
-        { value: before },
-        { timeout: 3000 },
-      );
+      const stop = t + 3000;
+      while ((await plane.evaluate((el) => getComputedStyle(el).transform)) === before) {
+        if (Date.now() >= stop) throw Error('pan response timeout');
+        await wait(10);
+      }
       panResponseMs = Date.now() - t;
     } finally {
       await page.mouse.up();
@@ -437,13 +446,20 @@ async function main() {
             const result = await runScenario(instance, c, start);
             console.log(JSON.stringify({ ...base, ...result }));
             if (!result.scopeClean) failed = true;
-          } catch {
+          } catch (error) {
+            const message = error instanceof Error ? error.message : '';
+            const diagnostic = /unsafe-eval|content security policy/i.test(message) ? 'instrumentation-csp'
+              : /timeout/i.test(message) ? 'timeout'
+              : /__perfRead/i.test(message) ? 'readiness-instrumentation'
+              : message === 'navigation' ? 'navigation-status-or-origin'
+              : message === 'wrong final route' ? 'unexpected-route'
+              : 'navigation-or-readiness-failed';
             console.log(JSON.stringify({
               ...base,
               firstRequestUtc: new Date(start).toISOString(),
               elapsedMs: Date.now() - start,
               ready: false,
-              reason: 'navigation-or-readiness-failed',
+              reason: diagnostic,
             }));
             failed = true;
             break;
