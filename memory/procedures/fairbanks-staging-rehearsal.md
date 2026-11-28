@@ -1,6 +1,6 @@
 # Fairbanks staging rehearsal · 27 November 2026
 
-**The first natural public-map wake passed. Final wake acceptance on the session-refresh fix and fixture cleanup are pending.** The deployed public site, database, files, login, role checks and browser mutations have passed the checks recorded below. Production Supabase Pro remains the system of record; no production cutover is authorized by this rehearsal. The public Fairbanks domain still points to Vercel. ScoutTracker is outside this rehearsal.
+**Accepted for isolated staging.** The imported data and files, public/admin workflows, password and Google login, role denials, and current deployment's public cold wake passed. Both independent reviewers accepted their scopes. Final exact-ID fixture cleanup committed and was independently checked. Public ingress is restored on both services. Production `www.fairbankseagle.org` still points to Vercel; Supabase Pro and the read-only Fairbanks source remain intact. ScoutTracker was outside this work. No production cutover is authorized.
 
 ## Environment and recovery points
 
@@ -23,7 +23,7 @@ All deployed images are in `us-east1-docker.pkg.dev/birdhouse-mapper/fairbanks-s
 | auth | GoTrue v2.199.0 | `sha256:142266ae24accd46cc211d17dae89efa763c0e954f10cb43ca5a31f3c91d30cc` |
 | storage | Supabase Storage v1.100.0 | `sha256:76576bf73a7dfeea4150af74215ccf40fb0f688226824d94c294986a8db6d63c` |
 
-## Source snapshot and access
+## Imported data and files
 
 Canonical row comparisons matched all 51 public tables (151 rows) and all three imported Auth projections. The public baseline includes one organization, five properties, seven items, four GeoJSON layers and five application profiles. Auth preserved three users, four identities and 85 migration versions. Twelve excluded session/action tables contained zero restored rows. All 51 public tables have RLS and the 184 public policy definitions matched. Synthetic staging admin and viewer HTTP checks exercised passwords, refresh, authorized reads/writes and denials.
 
@@ -31,23 +31,92 @@ The 717 initial grant statements matched the source. Anonymous draft-column hard
 
 The archive contains seven buckets, 73 objects and 40,072,772 bytes. The live restore downloaded and checked every staged object by SHA-256, preserved object ownership and bucket visibility, and finalized all 24 source Storage policies. The private challenge bucket and restore ledger were removed. Four presentation fields were remapped to the staging API; a subsequent full public-schema scan found no remaining source project reference. Independent HTTP checks covered imported public samples and a historical private file, scoped private reads, anonymous and cross-organization denial, signed downloads, and a synthetic upload. A bulk DELETE framing defect was fixed and rechecked against the live gateway; both scoped-admin and service-role deletion returned 200. The independent reviewer then downloaded all 73 original objects again: every SHA-256 and byte length matched, and object IDs, ownership, user metadata, creation timestamps, bucket settings and all policy definitions matched.
 
-## Browser and authentication evidence
+Final independently verified baseline after fixture cleanup:
 
-Fresh browser contexts verified the branded landing page, tenant manifest and icon, public map and tiles, the existing kiosk/QR redirect on the staging origin, and all seven imported marker deep links. The map displayed the seven imports plus one controlled fixture. Synthetic admin and viewer password logins, session refresh and explicit logout were tested. Admin membership reads and the synthetic update's soft-delete and undo ran through actual deployed Server Actions. Independent REST reads confirmed the deletion and exact restoration. The synthetic marker was edited and restored through the UI, and both values were confirmed from the API. Viewer access to the admin members route was denied and its delete control was disabled.
+| Resource | Source baseline | Final staging |
+| --- | ---: | ---: |
+| Organizations | 1 | 1 |
+| Properties | 5 | 5 |
+| Original markers | 7 | 7 |
+| Auth accounts | 3 | 3 |
+| Provider identities | 4 | 4 |
+| Application profiles | 5 | 5 |
+| Files | 73 | 73 |
+| Logical buckets | 7 | 7 |
 
-An actual Google account chooser, basic profile/email consent and callback completed in Chrome on the staging origins. The protected account page showed an authenticated existing profile. The data reviewer independently confirmed an OAuth session on one of the three original source UUIDs and no extra nonsynthetic account. No real-user mail was sent. Browser contexts, the Chrome verification tab and probes were closed before the quiet window at **2026-11-27 23:31:53 UTC**.
+The final check also verified 10 item updates, 12 application audit rows, 4 organization memberships, 0 property memberships and 24 Storage policies. Original user UUIDs, provider identity tuples (including provider IDs), and original marker contents matched. The original human Google OAuth session was preserved. All synthetic principals, profiles, sessions, refresh tokens, membership rows, test content and objects were removed. The cleanup transaction was rehearsed with an explicit ROLLBACK before the final commit; PostgreSQL timeout units are `10s` and `60s`.
 
-Self-service registration was then checked during a released test interval: a synthetic `.invalid` signup returned pending confirmation, the matching Mailtrap sandbox captured its message with no forwarding, and its verification link used the staging API and intended app callback. Confirmation returned 303, PKCE code exchange and subsequent password login returned 200, and both the confirmed user and signup-trigger profile existed. That principal and its tokens/session records were deleted afterward.
+After the current revision's cold wake, the reviewer repeated archived-byte comparisons on a historical public file and a scoped historical private file. Public GET, scoped-admin private GET and a 60-second signed download without credentials returned 200 and matched the archived SHA-256. Both anonymous private routes were denied (400). No storage writes were needed. All reviewer clients stopped by **02:57:09 UTC, November 28**.
 
-Partial cleanup restored the original 1 organization, 5 properties, 7 original marker contents, 10 updates, 12 app audit rows, 73 objects, 7 buckets and 24 Storage policies. One isolated wake-test admin remains: it adds one Auth user, identity, profile, organization membership and property membership. Remove it after the retained-session wake check. The legitimate human Google session is excluded from fixture cleanup.
+## Browser, authentication and permissions
 
-The first public requests saw transient 500 responses following the gateway IAM promotion; repeated fresh requests then returned 200 without a Next image or code change. Cold wake remains the separate acceptance check below. Direct cold entry to the item editor is an existing source limitation: its one-shot IndexedDB lookup needs a prior map bootstrap. The edit route, editor component and OfflineProvider are unchanged from `9f0c62b6`; the projection still includes the needed organization ID. Map-first editing passed. This was established by code comparison, not by probing production.
+Fresh anonymous contexts verified the branded landing page, tenant manifest/icon, map tiles, the stored kiosk/QR redirect, and all seven original marker deep links on staging. Synthetic admin and viewer password login, refresh and logout worked. The scoped admin edited/restored its synthetic marker, and independent REST reads confirmed both values. Actual Server Actions deleted/restored a disposable update, with exact content restoration independently checked. The viewer could not access admin membership management and its delete control was disabled. Historical private reads also passed authorized, anonymous-denied and cross-organization-denied tests.
 
-## Code validation
+A real Google account chooser, basic profile/email consent and callback completed in Chrome using the separate staging OAuth client. The protected account page showed an existing source profile. The data reviewer verified the original UUID was reused and no extra nonsynthetic account was created. Self-service signup and PKCE email confirmation also passed using a synthetic `.invalid` recipient in the Mailtrap sink, with no forwarding or real-user test mail.
+
+Validation found a session-refresh bug: replacing the middleware response discarded tenant/admin context and setup cookies, so an expired-session first visit could fall back to the homepage. Commit `dca1827` preserves application headers and structured cookies through refresh, forwarding and redirects, without copying internal request overrides across redirects. The regression failed before the fix. The first protected visit subsequently passed both the reviewer's independent hosted warm test and the final cold-wake rehearsal, using genuine expired access paired with a current refresh grant from the same retained session.
+
+## Verified idle and public wake
+
+No keep-alive, Cloud Scheduler job or uptime check was provisioned. An earlier all-public quiet trial observed five common zero-instance samples and Neon suspension, then a successful public map wake. On the final revision, unattributed caller traffic interrupted the quiet window. To establish the no-visitor condition, both staging services temporarily used `internal` ingress at the service network perimeter while their instances expired naturally. Images, revisions and minimum/maximum settings were unchanged. No instance was manually stopped, no maximum-zero setting was used, and Neon was not forcibly suspended.
+
+Before the final request, both services' original public `all` ingress was restored and independently verified reconciled/Ready with current observed generations, unchanged latest-created/latest-ready revisions and 100% traffic. The provider then recorded fresh common literal zeros for all four instance states under that restored public configuration. The same writable Neon endpoint suspended naturally. This controlled setup is distinct from the earlier all-public trial.
+
+| Event | UTC on 28 November 2026 |
+| --- | --- |
+| Web public-ingress restoration | 02:48:59.325268 |
+| API public-ingress restoration | 02:49:03.461334 |
+| Common explicit active=0 and idle=0 for both revisions after restoration | 02:50:00 and 02:51:00 |
+| Neon natural suspend | 02:50:45–02:50:47 |
+| First public `/map` request | 02:51:35.428 |
+| Web AUTOSCALING instance start | 02:51:35.755457 |
+| API AUTOSCALING instance start | 02:51:37.199395 |
+| Same Neon endpoint's start completed | 02:51:39 |
+
+The first map request (6:51 p.m. Pacific, November 27) preceded each start. Fully paginated lifecycle/admin reads found no earlier instance start, intervening compute start or revision change; the only four administrative changes were the two temporary ingress restrictions and their restores. Delayed metrics showed no positive completion buckets after 02:31 until the controlled 02:51–02:52 wake interval. Missing metrics were never treated as zero.
+
+| Final browser wake check | Observed result |
+| --- | --- |
+| First anonymous map from fully suspended compute | HTTP 200; document 16.526 s; all 7 original IDs, 7 rendered markers and 20 loaded tiles ready at 20.644 s; no CDN cache hit |
+| Warm backend, another empty browser context | HTTP 200; document 0.693 s; all 7 original markers and loaded tiles ready at 4.501 s |
+| Branded tenant manifest | HTTP 200 in 0.619 s |
+| First protected members visit with expired access | HTTP 200; destination retained; own membership rendered at 8.852 s without signing in again |
+| Warm protected members visit | HTTP 200; own membership rendered at 4.684 s |
+
+The harness exited successfully and closed all contexts at 02:52:14.846 UTC. There were zero production dependency attempts, page errors, API 5xx or Server Action 5xx. Four unrelated external requests were deliberately blocked by the curated test harness. These are single observed timings, not an SLA or a months-long outage test.
+
+## Map performance compared with production
+
+The follow-up performance comparison used isolated anonymous Chromium contexts, the same runner/network and viewport, warmed backends, an empty browser cache, and then a revisit with local cached map data. No production edits, logins or QR analytics mutations were used. Only aggregate request categories, timings, statuses and counts were retained; no payloads, private URLs, screenshots, HARs or traces were saved. These are individual runs, not percentiles or a pure database benchmark.
+
+| Map ready, including seven markers and loaded tiles | Live Vercel + Supabase | Staging before sync fix | Staging after sync fix |
+| --- | ---: | ---: | ---: |
+| Fresh browser, warm backend | 6.761 s | 12.772 s | 5.228 s |
+| Cached browser revisit | 1.452 s | 1.272 s | 1.772 s |
+| Fresh-browser document readiness | 1.366 s | 1.113 s | 0.881 s |
+
+The initial map startup waited for 14 table syncs sequentially, often with a data request followed by ID reconciliation. Observed staging requests commonly took 350–400 ms versus approximately 140–220 ms on the live API, accumulating into a long blocking chain. Commit `9b87723` syncs up to four tables concurrently while preserving each table's filters, public property projection, cursor/write/reconcile ordering and pending-local-insert protection. It waits for every table before resolving pending-mutation conflicts. The matched fresh-browser map run improved about 59%; cached revisit variation is a few tenths of a second. The compute cold-start penalty is separate from warm-backend browser startup. The live site retains its deployed code; this is an end-to-end comparison, not an isolated Neon-versus-Supabase database benchmark.
+
+
+## Code validation and credential handling
 
 The Node 22 Linux/AMD64 standalone production build and TypeScript check passed. The initial 1,511 application tests passed across 207 files. After the session-refresh and offline-sync changes, all **1,518 tests across 208 files** passed, TypeScript passed and the Node 22 Linux/AMD64 production image built successfully. Ten focused middleware/related tests and 46 offline tests passed; the expired-session regressions failed before the middleware fix. The migration suite passed 20 checks with its read-only source/Neon/auth-role coverage enabled before the quiet window; the later offline-only run passed with those four live checks skipped. Two preflight tests and ten HTTP/relay/ingress tests passed. Fixed-length and chunked DELETE JSON framing was also checked on Node 22 Linux/AMD64 and local Node 24. The 17 actual credential values compared in memory were absent from both new source commits and this report. No credential values or row-content hashes are recorded here.
 
-## Operator access and commands
+All 18 pinned staging secret values were additionally compared in memory against the two final implementation commits, this report and the new build/test/deployment output: zero matches. No production rows, private filenames, password hashes, raw request traces or credential values were saved to Git or CI artifacts. The repository remains local on `migration/cloudflare-neon`; no GitHub push was required. The new registry footprint is 451,079,518 bytes: an independent deduplicated OCI traversal matched Google's repository API size to the byte.
+
+## Expected incremental monthly cost
+
+**Budget about $0.72/month at idle with available allowances, or about $1.12/month in fixed storage charges if other projects consume all shared free allowances.** These are USD estimates for a full month at the measured footprint. Usage and existing production Supabase Pro billing are separate.
+
+| Resource | Basis |
+| --- | --- |
+| Secret Manager | 18 enabled versions, automatically replicated. Six free per billing account, then $0.06/version-month. This gives $0.72–$1.08. Access is $0.03/10,000 after the first 10,000. [Secret Manager pricing](https://cloud.google.com/secret-manager/pricing) |
+| Artifact Registry | Repository control plane reported 451,079,518 bytes (~0.420 GiB). Use repository storage for this estimate because tags and revisions share layers. At $0.10/GiB-month, this is $0–$0.042 with a shared 0.5-GiB allowance. [Artifact Registry pricing](https://cloud.google.com/artifact-registry/pricing) |
+| GCS | The archive’s object payload is ~0.037 GiB. At $0.020/GiB-month in `us-east1`, storage is under $0.001 before the eligible 5-GiB allowance. Operations, seven-day soft delete retention and data transfer can add usage. [GCS pricing](https://cloud.google.com/storage/pricing) |
+| Cloud Run | Scale-to-zero has no fixed compute charge. After shared allowances of 180,000 vCPU-seconds, 360,000 GiB-seconds and 2M requests, the relevant active rates are $0.000024/vCPU-second, $0.0000025/GiB-second and $0.40/M requests. One active hour each for one web and one four-container API instance costs about $0.46 combined before allowances, requests and egress. [Cloud Run pricing](https://cloud.google.com/run/pricing) |
+| Neon, Pages and Mailtrap | Neon control plane confirmed Free, ~29.8 MiB logical branch size and a 1-GiB branch limit. Free includes 100 CU-hours/project/month. The Pages relay counts toward the existing Workers quota (100,000 requests/day on Free). The existing Mailtrap sandbox has no incremental subscription fee. [Neon pricing](https://neon.com/pricing) · [Pages Functions pricing](https://developers.cloudflare.com/pages/functions/pricing/) · [Mailtrap plans](https://docs.mailtrap.io/account-and-organization/billing/plans.md) |
+
+## Operator access and recovery
 
 The local AES-256 APFS sparsebundle is at `~/Library/Application Support/FairbanksMigration/fairbanks-staging-20261127.sparsebundle`. Mount it at `/Volumes/FairbanksMigration`. Supply the operator-only `fairbanks-staging-archive-passphrase` version 1 to `hdiutil attach -stdinpass -nobrowse -mountpoint` through subprocess stdin as captured bytes followed by NUL. The archive is `/Volumes/FairbanksMigration/storage-20261127`. Use `TMPDIR=/Volumes/FairbanksMigration/tmp` for transient database dumps. The verified persistent archive contains Storage bytes and metadata.
 
@@ -71,60 +140,12 @@ For a fresh isolated target, the sequence is `stage_database.py`, `runtime_roles
 
 The enabled `fairbanks-staging-workload-privacy` exclusion on the Google Cloud `_Default` sink covers request, stdout and stderr logs for both staging services in `us-east1`. System readiness/exit events and Google audit logs remain available. Use secret names, response codes and aggregate results in reports.
 
-## Inactivity and retention
+The encrypted volume also retains manual diagnostic helpers for metadata observation, public-map wake and exact-ID cleanup. They are not scheduled processes. The completed fixture has been removed; do not replay its stale credentials. A future rehearsal needs a fresh isolated test principal. The cleanup helper uses transaction-local timeout units `10s` and `60s`. The saved ingress recovery settings are `all` for both services; restoration completed successfully during this rehearsal. The encrypted volume was detached after final verification.
 
-No keep-alive or scheduled job was provisioned. The Neon branch was created through the CLI with no expiration. Free compute suspends after five idle minutes and the next database query starts it again. Neon can archive an older branch after longer inactivity, and accessing it automatically unarchives it; that can add latency. This is separate from branch expiration, which deletes a branch. Neither a months-long outage test nor a permanent availability guarantee is implied by the short idle rehearsal. [Scale to zero](https://neon.com/docs/introduction/scale-to-zero) · [Automatic branch unarchiving](https://neon.com/docs/guides/branch-archiving)
+## Independent acceptance and remaining limits
 
-The first quiet attempt was interrupted by unattributed caller traffic in the 23:42–43, 23:52 and 00:01–04 UTC buckets. Team browsers and tests were closed; enabled Chrome/IAB inventories showed no staging tabs, local process checks found no test browser, and Google Cloud had no uptime check configured. Aggregate metrics cannot identify the caller. Registration and partial cleanup were completed while the services were active; their last workload finished **2026-11-28 00:06:32 UTC**. A second coordinated quiet window began at **00:07:23 UTC**. Both independent reviewers confirmed later raw request-count intervals, including the 00:11–12 UTC interval with 501 web and 56 API completions. All reviewer processes subsequently stopped. With only the coordinator’s control-plane observer running, traffic continued through the 00:27–28 interval (87 web and 8 API completions); Neon remained active and neither current Cloud Run revision had zero total instances. A 00:22:38 system event recorded web autoscaling. The caller is unattributed. A bounded in-memory Cloudflare tail at 00:29 observed browser and headless-browser requests with cookies; only aggregate categories were emitted and Wrangler disk logs were disabled. Requests recurred in the interval ending 00:35 (2 web, 6 API) and 00:37 (9 API). Chrome top-level user tabs and the enabled browser inventories again had zero staging tabs. Neither service has a liveness probe, and no reviewer-owned browser, job or container remains. No forced scale-down substitutes for an observed idle transition, and neither a zero active-instance count with an idle instance nor a quiet minute establishes scale-to-zero. The natural idle/wake acceptance remains pending. A further control-plane-only observation held the app untouched from the last recorded API completions at 00:37. The web revision recorded literal **0 active and 0 idle at 00:50:00 UTC**, but a new `AUTOSCALING` instance started at **00:50:03.401959 UTC** while all team tests remained stopped. Four API completions were then recorded for the interval ending 00:51. The API still had one idle instance, Neon was active, and simultaneous suspension never occurred. This proves natural web scale-to-zero, but does not prove the coordinated cold public-map/admin wake requirement.
+The data/auth/permissions reviewer accepted the imported data, deployed authentication, row/organization scope, private-file behavior and final fixture cleanup. The deployment/workflow reviewer accepted the actual landing/map/QR/deep links, edits/delete/undo, role denials and current-revision public idle-to-wake evidence. Both reviews used the deployed staging system; all review clients and temporary observers were stopped.
 
-## Expected incremental monthly cost
+Direct entry to the item editor in an empty browser cache still requires a prior map visit to seed its local data. This is an existing source limitation established by code comparison; map-first editing passed. Authenticated row-authorized members retain the source's direct access to draft columns, while public config, pages, anonymous column grants and offline caches exclude private drafts. Mail is captured in the shared Mailtrap sandbox, not delivered externally; optional production mail/AI integrations and scheduled jobs were not enabled.
 
-**Budget about $0.72/month at idle with available allowances, or about $1.12/month in fixed storage charges if other projects consume all shared free allowances.** These are USD estimates for a full month at the measured footprint. Usage and existing production Supabase Pro billing are separate.
-
-| Resource | Basis |
-| --- | --- |
-| Secret Manager | 18 enabled versions, automatically replicated. Six free per billing account, then $0.06/version-month. This gives $0.72–$1.08. Access is $0.03/10,000 after the first 10,000. [Secret Manager pricing](https://cloud.google.com/secret-manager/pricing) |
-| Artifact Registry | Repository control plane reported 451,079,518 bytes (~0.420 GiB). Use repository storage for this estimate because tags and revisions share layers. At $0.10/GiB-month, this is $0–$0.042 with a shared 0.5-GiB allowance. [Artifact Registry pricing](https://cloud.google.com/artifact-registry/pricing) |
-| GCS | The archive’s object payload is ~0.037 GiB. At $0.020/GiB-month in `us-east1`, storage is under $0.001 before the eligible 5-GiB allowance. Operations, seven-day soft delete retention and data transfer can add usage. [GCS pricing](https://cloud.google.com/storage/pricing) |
-| Cloud Run | Scale-to-zero has no fixed compute charge. After shared allowances of 180,000 vCPU-seconds, 360,000 GiB-seconds and 2M requests, the relevant active rates are $0.000024/vCPU-second, $0.0000025/GiB-second and $0.40/M requests. One active hour each for one web and one four-container API instance costs about $0.46 combined before allowances, requests and egress. [Cloud Run pricing](https://cloud.google.com/run/pricing) |
-| Neon, Pages and Mailtrap | Neon control plane confirmed Free, ~29.8 MiB logical branch size and a 1-GiB branch limit. Free includes 100 CU-hours/project/month. The Pages relay counts toward the existing Workers quota (100,000 requests/day on Free). The existing Mailtrap sandbox has no incremental subscription fee. [Neon pricing](https://neon.com/pricing) · [Pages Functions pricing](https://developers.cloudflare.com/pages/functions/pricing/) · [Mailtrap plans](https://docs.mailtrap.io/account-and-organization/billing/plans.md) |
-
-## Independent review conclusions
-
-The data/auth/permissions reviewer passed the actual imported data, deployed password/refresh/signup flows, Storage checks and authorization tests. The deployment/workflow reviewer passed the actual kiosk, seven marker links, scoped edit, delete/undo and viewer restriction tests. The latter explicitly withheld idle/wake acceptance because visitor traffic continued. Both confirmed their clients were stopped. These scoped passes do not establish completed staging parity while idle/wake remains unverified.
-
-## Outstanding acceptance
-
-Close staging views in every browser/device, earlier Work Mode preview and browser-automation session. Confirm they are closed, then leave them closed until the coordinator completes the wake check. No credential or cloud permission change is needed.
-
-Observe natural scale-to-zero on both current Cloud Run revisions and Neon after the coordinated quiet window. Record literal zero telemetry, lifecycle transitions, first and warm dynamic-request timings, retained-session authenticated recovery and any errors. Then delete only the synthetic test fixtures and verify final counts and original identities. The independent reviewers must issue final scoped conclusions before marking this rehearsal accepted.
-
-The guarded continuation helpers are retained on the mounted encrypted volume: `wake-check.cjs` opens the public map first, compares all seven imported identities and rendered markers, checks tiles, compares warm timing, and then checks the retained admin session. Run it only after zero is observed. `cleanup-retained-admin.py --apply` removes the exact synthetic principal in one checked transaction and preserves original users, provider identities, marker contents and original OAuth sessions. Both emit counts/status/timing flags only. The volume can be safely detached while waiting and remounted through the documented operator-only GSM secret. Neither helper is a scheduled process.
-
-The deployment reviewer checked the observer locally during this further attempt. The revised metadata collector rejects missing or non-integer metric values; the zero rule requires all four literal instance-state zeros at one full provider timestamp, retains that observation across missing samples and invalidates it on later positive instances, requests or startup events. Before final acceptance, independently check a completed Neon suspend/start on the same endpoint, complete lifecycle logs around the first map request, unchanged revision/traffic allocation, and delayed metrics through the pre-wake boundary. Operator copies `idle-metadata.cjs` and `idle-observer.cjs` are on the encrypted volume; restore their referenced `/tmp/fairbanks-idle-metadata-20261128.cjs` path before use and set the observation cutoff to the latest actual workload. These are manual diagnostic helpers, not deployed keep-alives.
-
-A third goal turn revalidated the same blocker. With all workload clients stopped, the request counters were quiet after the interval ending 00:51 until another four API completions appeared in **01:05:00.001–01:06:00 UTC** and the web instance became active again. Neither the API nor Neon reached zero. Cloud Run control-plane reads reconfirmed no service-level minimum on either service; the API revision explicitly has minimum 0 and maximum 2, with a service-level upper cap of 5, while Next has service-level maximum 2 and the default minimum 0. Each expected revision still receives 100% of traffic. The active API revision therefore remains capped at 2. The latest requests arrived without a team browser, app probe or database query; the caller remains unidentified. The coordinator stopped the metadata observer and retained the single exact-ID test admin for the wake check. The encrypted volume is detached.
-
-The goal is blocked, not complete. The specific unblock is to stop all staging browser views/previews and browser automation (including any earlier Work Mode session or external tester), confirm they are closed, and keep them closed through an uninterrupted provider-verified suspension and controlled wake. No production cutover, forced scale-down, new cloud permission or credential disclosure is required. After that wake, remove the retained fixture with the guarded helper and verify the final original-account/file counts before accepting parity.
-
-## Completed natural wake and subsequent fixes
-
-After the operator confirmed all staging views closed, provider data showed a complete quiet interval after the last positive completion bucket ending **01:34 UTC**. The old web revision reached 0 active + 0 idle at 01:50, the API at 01:51. Both had five common literal zero samples from 01:51 through 01:55. Neon's same writable endpoint completed `suspend_compute` from 01:54:30 to 01:54:32 and was idle. An independent reviewer paginated the lifecycle and administrative event sources through 01:58:47 and confirmed no intervening start, update or traffic change; both expected revisions still received 100% traffic.
-
-The first controlled request opened the real anonymous public map at **01:59:04.287 UTC (5:59 p.m. Pacific, November 27)**. It preceded the web AUTOSCALING start at 01:59:04.686949, API start at 01:59:06.470727, and Neon's finished `start_compute` at 01:59:11. No workload probe preceded it. HTTP 200 arrived with document readiness at 20.874 seconds; all seven original marker identities, seven rendered markers and loaded map tiles were ready at 29.761 seconds. A fresh browser context against the warm stack returned document readiness at 0.906 seconds and map readiness at 9.775 seconds. The dynamic tenant manifest returned 200. Backfilled provider metrics showed no completed requests after 01:34 until the controlled wake bucket, and no administrative/routing change.
-
-The first expired-session members navigation did not retain its destination, although the next succeeded. A deterministic regression identified the cause: the Supabase cookie callback replaced the middleware response after tenant/admin headers and setup cookies had been added. Org layout then lacked tenant context. Commit `dca1827` stores application context and structured cookies independently until it constructs the final response, and carries cookies across redirects without copying internal request overrides or raw Set-Cookie headers. A hosted warm regression on new web revision `00003-nj8` passed its **first** protected navigation using genuine expired access with a current, verified refresh grant for the same retained synthetic session. The full natural-wake test is being repeated on that revision before final acceptance.
-
-The follow-up performance comparison used isolated anonymous Chromium contexts, the same runner/network and viewport, warmed backends, an empty browser cache, and then a revisit with local cached map data. No production edits, logins or QR analytics mutations were used. Only aggregate request categories, timings, statuses and counts were retained; no payloads, private URLs, screenshots, HARs or traces were saved. These are individual runs, not percentiles or a pure database benchmark.
-
-| Map ready, including seven markers and loaded tiles | Live Vercel + Supabase | Staging before sync fix | Staging after sync fix |
-| --- | ---: | ---: | ---: |
-| Fresh browser, warm backend | 6.761 s | 12.772 s | 5.228 s |
-| Cached browser revisit | 1.452 s | 1.272 s | 1.772 s |
-| Fresh-browser document readiness | 1.366 s | 1.113 s | 0.881 s |
-
-The initial map startup waited for 14 table syncs sequentially, often with a data request followed by ID reconciliation. Observed staging requests commonly took 350–400 ms versus approximately 140–220 ms on the live API, accumulating into a long blocking chain. Commit `9b87723` syncs up to four tables concurrently while preserving each table's filters, public property projection, cursor/write/reconcile ordering and pending-local-insert protection. It waits for every table before resolving pending-mutation conflicts. The matched fresh-browser map run improved about 59%; cached revisit variation is a few tenths of a second. The always-idle cold-start penalty is a separate measurement from warm-backend browser startup.
-
-The new image increased the registry footprint by 26,351,895 bytes. Independent OCI manifest traversal deduplicated all 70 layer references into 45 unique compressed blobs and matched the repository API size, including configs and manifests, to the byte. The fixed monthly estimate remains approximately $0.72–$1.12 depending on shared free allowances, plus actual use and existing production billing. A scan of all 18 pinned staging secret values found zero matches in the new commits, report, build/test logs and captured deployment output.
-
-The deployment reviewer independently repeated the warm browser regression on revision `00003-nj8`: the first expired-access protected navigation stayed on `/org/members`, returned 200 and rendered its own membership without another sign-in. Both fresh anonymous contexts rendered all seven imported identities and map tiles, with no source attempts, page errors or API/Server Action 5xx. All reviewer clients closed at **02:20:19.788 UTC**. The root then verified and stored another current same-session refresh grant paired with its genuine expired access token; its final preparation ended around 02:21:32. The final coordinated quiet window began immediately afterward. No application or database probe is being sent during that window.
+The Neon branch has no expiry. Free compute suspends after idle activity; older inactive branches can be archived and automatically unarchived on access, adding latency. This rehearsal proves actual short-interval suspension and recovery, not permanent availability or a months-long delay. Visitors, crawlers and monitors count as workload and can keep compute active. The public anonymous/service JWTs require rotation before 27 November 2027. [Neon scale to zero](https://neon.com/docs/introduction/scale-to-zero) · [Automatic branch unarchiving](https://neon.com/docs/guides/branch-archiving) · [Cloud Run autoscaling](https://docs.cloud.google.com/run/docs/about-instance-autoscaling) · [Cloud Run ingress](https://docs.cloud.google.com/run/docs/securing/ingress)
