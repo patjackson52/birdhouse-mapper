@@ -305,6 +305,13 @@ async function main() {
     .map(([t]) => t)
     .sort((a, b) => a - b);
   const lastZero = zeroTimes.at(-1) || 0;
+  const latestGauges: Record<string, { sampleUtc: string; count: number }> = {};
+  for (const [time, samples] of Array.from(states)) {
+    for (const [state, count] of Array.from(samples)) {
+      const prev = latestGauges[state];
+      if (!prev || time > date(prev.sampleUtc)) latestGauges[state] = { sampleUtc: new Date(time).toISOString(), count };
+    }
+  }
   const boundary = c.firstRequestUtc ? date(c.firstRequestUtc) : 0;
   const completedIntervals = Array.from(activity).sort((a, b) => a - b);
   const boundaryBackfill = boundary
@@ -349,6 +356,7 @@ async function main() {
       servicesAtZero,
       otherRevisionsDrained,
       matchingZeroSamples: zeroTimes.length,
+      latestGauges,
       firstCommonZeroUtc: stamp(zeroTimes[0]),
       lastActivityUtc: stamp(invalidate),
       lastPositiveRequestEndUtc: stamp(latestRequest),
