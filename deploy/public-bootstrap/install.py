@@ -65,6 +65,11 @@ DO $$ BEGIN
  OR has_function_privilege('anon','public.offline_field_scope(uuid)','EXECUTE')
  OR has_function_privilege('edge_reader','public.offline_field_scope(uuid)','EXECUTE')
  OR NOT has_function_privilege('authenticated','public.offline_field_scope(uuid)','EXECUTE')
+ OR (SELECT proowner FROM pg_proc WHERE oid='public.offline_field_properties()'::regprocedure)
+   <> 'offline_scope_reader'::regrole
+ OR has_function_privilege('anon','public.offline_field_properties()','EXECUTE')
+ OR has_function_privilege('edge_reader','public.offline_field_properties()','EXECUTE')
+ OR NOT has_function_privilege('authenticated','public.offline_field_properties()','EXECUTE')
  THEN RAISE EXCEPTION 'Offline scope privilege invariant failed'; END IF;
 END $$;
 SET LOCAL ROLE edge_reader;

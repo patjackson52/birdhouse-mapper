@@ -17,10 +17,11 @@ export async function GET(request:Request) {
     if (!session || session.user.id!==user.id) return new Response(null,{status:401,headers});
     const tenant=await getTenantContext();
     if (!tenant.orgId) return new Response(null,{status:403,headers});
-    const {data:properties,error,count:propertyCount}=await client.from('properties')
-      .select('id,org_id,name,slug,map_default_lat,map_default_lng,map_default_zoom',{count:'exact'})
-      .eq('org_id',tenant.orgId).eq('is_active',true).is('deleted_at',null).order('id').limit(100);
-    if (error || propertyCount===null || propertyCount>100) throw new Error('Scope unavailable');
+    const propertyResult=await client.rpc('offline_field_properties');
+    const properties=propertyResult.data as Array<{id:string;org_id:string;name:string;slug:string;
+      map_default_lat:number|null;map_default_lng:number|null;map_default_zoom:number|null}>|null;
+    if (propertyResult.error || !Array.isArray(properties) || properties.length>100 ||
+        properties.some(property=>property.org_id!==tenant.orgId)) throw new Error('Scope unavailable');
     const now=Date.now(),fingerprint=createHash('sha256').update(session.access_token).digest('hex');
     const profile=await client.from('users').select('is_temporary,session_expires_at,is_platform_admin').eq('id',user.id).single();
     if (profile.error || !profile.data) throw new Error('Profile lifetime unavailable');

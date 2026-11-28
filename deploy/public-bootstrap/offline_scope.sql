@@ -22,7 +22,8 @@ GRANT EXECUTE ON FUNCTION auth.uid() TO offline_scope_reader;
 GRANT SELECT ON edge.site TO offline_scope_reader;
 DROP POLICY IF EXISTS offline_site ON edge.site;
 CREATE POLICY offline_site ON edge.site FOR SELECT TO offline_scope_reader USING(true);
-GRANT SELECT(id,org_id,is_active,deleted_at) ON public.properties TO offline_scope_reader;
+GRANT SELECT(id,org_id,is_active,deleted_at,name,slug,map_default_lat,map_default_lng,map_default_zoom)
+ ON public.properties TO offline_scope_reader;
 DROP POLICY IF EXISTS offline_scope_property ON public.properties;
 CREATE POLICY offline_scope_property ON public.properties FOR SELECT TO offline_scope_reader
  USING(org_id IN (SELECT org_id FROM edge.site) AND is_active AND deleted_at IS NULL);
@@ -103,5 +104,24 @@ ALTER FUNCTION public.offline_field_scope(uuid) OWNER TO offline_scope_reader;
 REVOKE CREATE ON SCHEMA public FROM offline_scope_reader;
 REVOKE ALL ON FUNCTION public.offline_field_scope(uuid) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.offline_field_scope(uuid) TO authenticated;
+
+-- Legacy authenticated property/config policies require an organization
+-- membership, even when item RLS and effective actions authorize a property-
+-- only member. Return only this approved metadata under caller-bound RLS;
+-- never expand authenticated SELECT on the draft-bearing properties table.
+CREATE OR REPLACE FUNCTION public.offline_field_properties()
+RETURNS TABLE(id uuid,org_id uuid,name text,slug text,map_default_lat double precision,
+ map_default_lng double precision,map_default_zoom integer)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+ SELECT p.id,p.org_id,p.name::text,p.slug::text,p.map_default_lat::double precision,
+   p.map_default_lng::double precision,p.map_default_zoom::integer
+ FROM public.properties p WHERE public.offline_field_scope(p.id) IS NOT NULL
+ ORDER BY p.id LIMIT 101;
+$$;
+GRANT CREATE ON SCHEMA public TO offline_scope_reader;
+ALTER FUNCTION public.offline_field_properties() OWNER TO offline_scope_reader;
+REVOKE CREATE ON SCHEMA public FROM offline_scope_reader;
+REVOKE ALL ON FUNCTION public.offline_field_properties() FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.offline_field_properties() TO authenticated;
 NOTIFY pgrst,'reload schema';
 COMMIT;
