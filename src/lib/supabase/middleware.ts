@@ -45,6 +45,12 @@ export async function updateSession(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const publicOrigin = getPublicOrigin(request);
   if (!publicOrigin) return new NextResponse(null, { status: 404 });
+  // Explicit experimental infrastructure endpoints implement their own checks.
+  // Readiness never refreshes a session or starts tenant/admin initialization.
+  if (process.env.FAIRBANKS_PUBLIC_EDGE_ENABLED === 'true' &&
+      ['/api/public-readiness','/api/public-media'].includes(pathname)) {
+    return NextResponse.next();
+  }
   // Next standalone may construct request.url using the container's loopback
   // address. Redirects must use the validated browser-facing origin.
   const publicURL = () => {

@@ -21,9 +21,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin", help="HTTPS origin of the isolated staging Storage gateway")
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--from-staging", action="store_true",
+                        help="Replace the original staging public media origin in a separate performance clone.")
     args = parser.parse_args()
-    if not re.fullmatch(r"https://fairbanks-compat-staging-[a-z0-9-]+(?:\.[a-z0-9-]+)*\.run\.app", args.origin):
+    if not re.fullmatch(r"https://fairbanks-compat-(?:staging|perf)-[a-z0-9-]+(?:\.[a-z0-9-]+)*\.run\.app", args.origin):
         parser.error("Expected the Cloud Run HTTPS gateway origin.")
+    source = SOURCE
+    if args.from_staging:
+        if args.origin != 'https://fairbanks-compat-perf-89400879355.us-east1.run.app':
+            parser.error("A staging-to-performance copy requires the exact isolated performance origin.")
+        source = 'https://fairbanks-compat-staging-89400879355.us-east1.run.app' + PUBLIC_PATH
     db = connection(os.environ["FAIRBANKS_NEON_URL"], False)
     if query(db, "SELECT current_database();") != "fairbanks_staging":
         raise ValueError("Unexpected target database.")
@@ -38,7 +45,7 @@ def main():
         table, field, datatype = column.split("|")
         col = quote(field)
         rel = "public." + quote(table)
-        condition = f"strpos({col}::text, '{SOURCE}') > 0"
+        condition = f"strpos({col}::text, '{source}') > 0"
         if not re.fullmatch(r'[a-zA-Z_][a-zA-Z_0-9]*', table) or not re.fullmatch(r'[a-zA-Z_][a-zA-Z_0-9]*', field):
             raise ValueError("Unexpected table or column name. Review remaining Storage URLs manually.")
         remaining.append(f"SELECT 'remaining {table}.{field}', count(*) FROM {rel} WHERE {condition} HAVING count(*)>0;")
@@ -48,7 +55,7 @@ def main():
         if args.apply:
             # The replacement adds only an HTTPS origin (validated above); document
             # keys, paths, query strings and unrelated or signed URLs stay intact.
-            expr = f"replace({col}::text, '{SOURCE}', '{args.origin}{PUBLIC_PATH}')"
+            expr = f"replace({col}::text, '{source}', '{args.origin}{PUBLIC_PATH}')"
             commands.append(f"UPDATE {rel} SET {col}=({expr})::{datatype} WHERE {condition};")
     commands.extend(remaining)
     commands.append("COMMIT;")

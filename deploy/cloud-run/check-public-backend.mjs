@@ -1,7 +1,7 @@
 const endpoint = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL);
 const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
 const fail = () => { throw new Error('Provide the isolated Cloud Run staging gateway and its public anonymous JWT'); };
-if (!/^fairbanks-compat-staging-[a-z0-9.-]+\.run\.app$/.test(endpoint.hostname) ||
+if (!/^fairbanks-compat-(?:staging|perf)-[a-z0-9.-]+\.run\.app$/.test(endpoint.hostname) ||
     endpoint.protocol !== 'https:' || endpoint.port || endpoint.pathname !== '/' ||
     endpoint.username || endpoint.password || endpoint.search || endpoint.hash) fail();
 
