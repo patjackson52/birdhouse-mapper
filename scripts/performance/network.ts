@@ -107,10 +107,11 @@ export class PageNetwork {
       t.fromCache ||= e.response.fromDiskCache || e.response.fromPrefetchCache;
       t.fromWorker = e.response.fromServiceWorker;
       t.status = e.response.status;
-      const safeHeaders = Object.fromEntries(
-        Object.entries(e.response.headers).map(([k, v]) => [k.toLowerCase(), v.toLowerCase()]),
-      );
-      const cc = safeHeaders['cache-control'] || '';
+      const responseHeader = (name: string) =>
+        Object.entries(e.response.headers)
+          .find(([key]) => key.toLowerCase() === name)?.[1]
+          ?.toLowerCase() || '';
+      const cc = responseHeader('cache-control');
       t.cachePolicy = cc.includes('no-store')
         ? 'no-store'
         : cc.includes('immutable')
@@ -120,15 +121,13 @@ export class PageNetwork {
             : cc.includes('public')
               ? 'public'
               : 'other';
-      const cf = safeHeaders['cf-cache-status'];
+      const cf = responseHeader('cf-cache-status');
       t.edgeCache = ['hit', 'miss', 'expired', 'stale', 'bypass', 'dynamic', 'revalidated', 'updating'].includes(
         cf,
       )
         ? cf
         : 'unspecified';
-      const encoding = Object.entries(e.response.headers)
-        .find(([k]) => k.toLowerCase() === 'content-encoding')?.[1]
-        ?.toLowerCase();
+      const encoding = responseHeader('content-encoding');
       t.compression = encoding && this.encodings.has(encoding) ? encoding : 'identity-or-unknown';
       if (t.category === 'document') {
         const doc = this.docs.findLast((x) => x.started === t.start);

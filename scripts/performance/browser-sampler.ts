@@ -103,7 +103,7 @@
         }
       if (tileCoverage >= 6) mark('tiles');
       const interactive = map.querySelector(
-        '.leaflet-interactive,[data-perf-marker][tabindex],[data-perf-marker] button,button[data-perf-marker]',
+        '.leaflet-interactive,a[data-perf-marker][href],[data-perf-marker] a[href],[data-perf-marker][tabindex],[data-perf-marker] button,button[data-perf-marker]',
       );
       if (markerCount === settings.expected && tileCoverage >= 6 && interactive) mark('mapReady');
     }
