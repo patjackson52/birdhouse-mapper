@@ -2,6 +2,7 @@ import { unstable_cache, revalidateTag } from 'next/cache';
 import { createClient } from '@supabase/supabase-js';
 import { DEFAULT_CONFIG } from './defaults';
 import { buildSiteConfig, type SiteConfig } from './types';
+import { getPublicRenderContext } from '@/lib/public-cache/render-context';
 
 const CACHE_TAG = 'site-config';
 
@@ -21,7 +22,7 @@ function createConfigClient() {
  * Fetches site config by reading from orgs + properties.
  * Cached for 60 seconds, busted immediately via revalidateTag on admin save.
  */
-export const getConfig = unstable_cache(
+const getCachedConfig = unstable_cache(
   async (): Promise<SiteConfig> => {
     const supabase = createConfigClient();
 
@@ -62,6 +63,12 @@ export const getConfig = unstable_cache(
   [CACHE_TAG],
   { revalidate: 60, tags: [CACHE_TAG] }
 );
+
+/** A publisher render uses its captured revision's public config. Ordinary
+ * visitors retain the existing cache and tenant/auth behavior. */
+export async function getConfig(): Promise<SiteConfig> {
+  return getPublicRenderContext()?.config ?? getCachedConfig();
+}
 
 /**
  * Call this after saving config in admin to immediately bust the cache.

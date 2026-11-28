@@ -14,6 +14,7 @@ import type { Data } from '@puckeditor/core';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { SpeedInsights } from '@vercel/speed-insights/next';
+import { getPublicRenderContext } from '@/lib/public-cache/render-context';
 
 export async function generateMetadata(): Promise<Metadata> {
   const headersList = await headers();
@@ -56,10 +57,10 @@ export default async function RootLayout({
   const theme = resolveTheme(config.theme, config.mapStyle);
   const cssVars = themeToCssVars(theme);
 
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const publicRender = getPublicRenderContext();
+  const user = publicRender ? null : (await createClient().auth.getUser()).data.user;
 
-  const preview = await getPuckPreview(headersList.get('x-preview') === 'true', config.propertyId);
+  const preview = publicRender ? null : await getPuckPreview(headersList.get('x-preview') === 'true', config.propertyId);
   const puckRoot = (preview?.puck_root_draft ?? config.puckRoot) as Data | null;
   const isAdminRoute = headersList.get('x-is-admin-route') === 'true';
 
