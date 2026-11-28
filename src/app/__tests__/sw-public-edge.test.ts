@@ -40,6 +40,10 @@ const edgeBundle = "/_edge/static/map-ABCD2345.js";
 const tile = "https://a.tile.openstreetmap.org/16/1/2.png";
 async function install(origin = host) {
   vi.resetModules();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockRejectedValue(new Error("fixture offline")),
+  );
   const listeners: Record<
     string,
     (event: { waitUntil: (task: Promise<unknown>) => void }) => void
@@ -109,6 +113,8 @@ describe("public edge service worker", () => {
     for (const path of [
       chunk,
       edgeBundle,
+      "/_edge/static/offline-ABCD2345.js",
+      "/_edge/static/workspace-ABCD2345.css",
       "/_edge/static/site-ABCD2345.css",
       "/_next/static/css/aabbccdd11223344.css",
       tile,
@@ -137,6 +143,18 @@ describe("public edge service worker", () => {
       },
     });
     expect(validate({ request, response })).toBe(response);
+    for (const extra of [
+      { "set-cookie": "fixture=1" },
+      { vary: "Cookie" },
+      { "cdn-cache-control": "private" },
+      { "cloudflare-cdn-cache-control": "no-store" },
+    ]) {
+      const headers = new Headers(response.headers);
+      Object.entries(extra).forEach(([k, v]) => headers.set(k, v));
+      expect(
+        validate({ request, response: new Response("code", { headers }) }),
+      ).toBeNull();
+    }
     for (const [type, policy] of [
       ["text/html", "public, immutable"],
       ["text/javascript", "private, no-store"],

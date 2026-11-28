@@ -40,6 +40,12 @@ function auth(subject, nonce = "fixed") {
     })
   );
 }
+let brokenUpgrade = false,
+  rejectedStylesheet;
+const rejectedCode = new Promise((resolve) => {
+  rejectedStylesheet = resolve;
+});
+let navStatus = 200;
 let ordinary = true,
   context,
   server;
@@ -127,15 +133,30 @@ try {
           "service-worker-allowed": "/",
         });
       if (url.pathname === "/_edge/offline/shell") {
+        assert.equal(req.method, "HEAD");
+        assert.equal(req.headers.cookie, undefined);
         const shell = offlineShell(
           assets.offline,
-          assets.workspace,
+          brokenUpgrade
+            ? "/_edge/static/workspace-12345678.css"
+            : assets.workspace,
           req.method,
         );
         return send(200, await shell.text(), Object.fromEntries(shell.headers));
       }
       if (url.pathname === "/_edge/offline/ping")
         return send(204, null, { "x-offline-shell": "1" });
+      if (url.pathname === "/_edge/static/workspace-12345678.css") {
+        rejectedStylesheet();
+        return send(200, "<html>Fixture account page</html>", {
+          "content-type": "text/html",
+          "cache-control": "private, no-store",
+        });
+      }
+      if (url.pathname === "/map" && navStatus !== 200)
+        return send(navStatus, "<p>Network denied fixture</p>", {
+          "content-type": "text/html",
+        });
       if (Object.values(assets).includes(url.pathname))
         return send(
           200,
@@ -155,9 +176,21 @@ try {
           )
           ?.split("=")[1];
         const record = grants.get(cookie);
-        return send(record ? 200 : 401, JSON.stringify(record ?? []), {
-          "content-type": "application/json",
-        });
+        return send(
+          record ? 200 : 401,
+          JSON.stringify(
+            record
+              ? {
+                  subject: record[0].subject,
+                  sessionFingerprint: record[0].sessionFingerprint,
+                  capabilities: record,
+                }
+              : {},
+          ),
+          {
+            "content-type": "application/json",
+          },
+        );
       }
       if (url.pathname === "/seed.js")
         return send(200, seedJS, { "content-type": "text/javascript" });
@@ -281,6 +314,18 @@ try {
   await seed(B, "Viewer fixture", false, 1, 600000);
   await seed(T, "Expired fixture", true, 1, 1000);
   await seed(A, "Editor fixture", true, 7, 600000);
+  brokenUpgrade = true;
+  await page.evaluate(() => window.prepareGrant());
+  await Promise.race([
+    rejectedCode,
+    new Promise((_, reject) => {
+      const timer = setTimeout(
+        () => reject(Error("Upgrade request missing")),
+        5000,
+      );
+      timer.unref();
+    }),
+  ]);
   // Model one legitimate, previously viewed tile surviving in the existing map cache.
   await page.evaluate(async () => {
     const zoom = 16,
@@ -307,6 +352,14 @@ try {
   // A new browser process starts without a document or any live page state.
   context = await launch();
   context.setDefaultTimeout(10000);
+  await context.addInitScript(() => {
+    window.fixtureDbOpens = 0;
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (...args) {
+      window.fixtureDbOpens++;
+      return open.apply(this, args);
+    };
+  });
   await context.setOffline(true);
   page = await context.newPage();
   await page.goto(origin + "/map");
@@ -385,6 +438,8 @@ try {
     await selectActor(subject, nonce);
     await page.goto(origin + "/map");
     await page.getByText("Connect and sign in to prepare").waitFor();
+    if (!subject)
+      assert.equal(await page.evaluate(() => window.fixtureDbOpens), 0);
     assert.equal(await page.locator("#workspace").isVisible(), false);
     assert.doesNotMatch(
       await page.locator("body").innerText(),
@@ -400,29 +455,70 @@ try {
   assert.ok(
     await page.getByRole("button", { name: /Saved fixture edit/ }).count(),
   );
-  const safe = await page.evaluate(async () => {
-    for (const name of await caches.keys()) {
-      const cache = await caches.open(name);
-      for (const req of await cache.keys()) {
-        const res = await cache.match(req);
-        // The only cacheable document is generic offline chrome.
-        if (
-          res.headers.get("content-type")?.includes("text/html") &&
-          /Editor fixture|Viewer fixture|Saved fixture edit|Expired fixture/.test(
-            await res.text(),
+  const safe = await page.evaluate(
+    async ({ script, style }) => {
+      for (const name of await caches.keys()) {
+        const cache = await caches.open(name);
+        for (const req of await cache.keys()) {
+          const res = await cache.match(req);
+          const url = new URL(req.url);
+          if (name === "map-tiles" && url.hostname === "tile.openstreetmap.org")
+            continue;
+          if (
+            name === "experiment-immutable-code" &&
+            [script, style].includes(url.pathname)
           )
-        )
+            continue;
+          if (
+            name === "experiment-offline-workspace-v1" &&
+            url.pathname === "/_edge/offline/shell" &&
+            res.status === 204 &&
+            res.headers.get("x-offline-script") === script &&
+            res.headers.get("x-offline-style") === style &&
+            (await res.text()) === ""
+          )
+            continue;
           return false;
+        }
       }
-    }
-    return true;
-  });
+      return true;
+    },
+    { script: assets.offline, style: assets.workspace },
+  );
   assert.equal(safe, true);
+  const denied = await context.newPage();
+  for (const path of [
+    "/login",
+    "/org/members",
+    "/go/fixture",
+    "/map?preview=true",
+    "/p/saved-site/admin",
+    "/api/offline-capability",
+  ]) {
+    await assert.rejects(denied.goto(origin + path), /ERR_/);
+  }
+  for (const header of [
+    "authorization",
+    "rsc",
+    "next-action",
+    "next-router-prefetch",
+    "next-router-state-tree",
+  ]) {
+    await denied.setExtraHTTPHeaders({ [header]: "fixture" });
+    await assert.rejects(denied.goto(origin + "/map"), /ERR_/);
+  }
+  await denied.close();
   ordinary = true;
   await context.setOffline(false);
   await page.getByText("Online fixture", { exact: true }).waitFor();
+  for (navStatus of [401, 403, 404, 503]) {
+    const response = await page.goto(origin + "/map");
+    assert.equal(response.status(), navStatus);
+    assert.equal(await page.locator("#workspace").count(), 0);
+    await page.getByText("Network denied fixture").waitFor();
+  }
   console.log(
-    "Offline browser restart, seven markers, scoped edit, pending overlay, viewer isolation, logout, credential mismatch, expiry, code-only caches and reconnect passed.",
+    "Offline browser restart, seven markers, scoped edit, pending overlay, viewer isolation, logout, credential mismatch, expiry, code-only caches, failed asset upgrade, denied routes, 401/403/404/503 and reconnect passed.",
   );
 } finally {
   await context?.close();

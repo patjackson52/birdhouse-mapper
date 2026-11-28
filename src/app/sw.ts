@@ -1,3 +1,4 @@
+import { offlineShell } from '../lib/offline/workspace-shell';
 import { defaultCache } from '@serwist/next/worker';
 import type { PrecacheEntry, SerwistGlobalConfig } from 'serwist';
 import { Serwist, CacheFirst, ExpirationPlugin, NetworkFirst, NetworkOnly, StaleWhileRevalidate } from 'serwist';
@@ -15,8 +16,8 @@ const experiment = self.location.origin === experimentalOrigin;
 
 function codeAsset(url: URL) {
   if (url.origin !== experimentalOrigin || url.search) return false;
-  return /^\/_edge\/static\/(?:map|intent)-[A-Z0-9]{8}\.js$/.test(url.pathname) ||
-    /^\/_edge\/static\/site-[A-Z0-9]{8}\.css$/.test(url.pathname) ||
+  return /^\/_edge\/static\/(?:map|intent|offline)-[A-Z0-9]{8}\.js$/.test(url.pathname) ||
+    /^\/_edge\/static\/(?:site|workspace)-[A-Z0-9]{8}\.css$/.test(url.pathname) ||
     /^\/_next\/static\/css\/[a-f0-9]{16,64}\.css$/.test(url.pathname) ||
     /^\/_next\/static\/chunks\/(?:(?:[a-z0-9_@.()~-]|%5[bBdD])+\/)*(?:[a-z0-9_-]+-)?[a-f0-9]{16,64}\.js$/i.test(url.pathname);
 }
@@ -46,8 +47,93 @@ function cacheableCode(request: Request, response: Response) {
   const isCode = new URL(request.url).pathname.endsWith('.css') ? type === 'text/css' :
     type === 'application/javascript' || type === 'text/javascript';
   const policy = (response.headers.get('cache-control') ?? '').toLowerCase().split(',').map(value => value.trim());
-  return isCode && policy.includes('public') && policy.includes('immutable') &&
+  const varies = (response.headers.get('vary') ?? '').toLowerCase().split(',').map(v => v.trim());
+  const privateCdn = ['cdn-cache-control','cloudflare-cdn-cache-control'].some(
+    header => /(?:private|no-store|no-cache)/i.test(response.headers.get(header) ?? ''));
+  return isCode && !privateCdn && !response.headers.has('set-cookie') &&
+    varies.every(v => v === '' || v === 'accept-encoding') && policy.includes('public') && policy.includes('immutable') &&
     !policy.some(value => /^(?:private|no-cache|no-store)(?:=|$)/.test(value));
+}
+
+const shellEndpoint = experimentalOrigin + '/_edge/offline/shell';
+const shellCache = 'experiment-offline-workspace-v1';
+const codeCache = 'experiment-immutable-code';
+
+function shellAssets(headers: Headers) {
+  const script = headers.get('x-offline-script') ?? '';
+  const style = headers.get('x-offline-style') ?? '';
+  if (headers.get('x-offline-shell') !== '1' ||
+      !/^\/_edge\/static\/offline-[A-Z0-9]{8}\.js$/.test(script) ||
+      !/^\/_edge\/static\/workspace-[A-Z0-9]{8}\.css$/.test(style)) return null;
+  return {script, style};
+}
+
+function storedAssets(response: Response | undefined) {
+  if (!response || response.status !== 204) return null;
+  const allowed = ['x-offline-shell', 'x-offline-script', 'x-offline-style'];
+  if (Array.from(response.headers.keys()).some(header => !allowed.includes(header))) return null;
+  return shellAssets(response.headers);
+}
+
+async function prepareWorkspace() {
+  const options = {credentials: 'omit', redirect: 'error', cache: 'no-store',
+    signal: AbortSignal.timeout(8000)} as const;
+  const meta = await fetch(shellEndpoint, {...options, method: 'HEAD'});
+  if (meta.status !== 200 || meta.redirected || meta.url !== shellEndpoint ||
+      meta.headers.get('content-type')?.split(';')[0].trim() !== 'text/html') return;
+  const assets = shellAssets(meta.headers);
+  if (!assets) return;
+  const code = await caches.open(codeCache);
+  await Promise.all(Object.values(assets).map(async path => {
+    const req = new Request(experimentalOrigin + path, options);
+    const cached = await code.match(req);
+    if (cached && cacheableCode(req, cached)) return;
+    const response = await fetch(req);
+    if (response.url !== req.url || !cacheableCode(req, response)) throw new Error('Offline code unavailable');
+    await code.put(req, response);
+  }));
+  // One atomic pointer commits only after both code files exist. No fetched
+  // HTML, account payload or credential ever enters the workspace cache.
+  await (await caches.open(shellCache)).put(shellEndpoint, new Response(null, {
+    status: 204, headers: {'x-offline-shell': '1', 'x-offline-script': assets.script, 'x-offline-style': assets.style},
+  }));
+}
+
+let preparation: Promise<void> | undefined;
+function refreshWorkspace() {
+  return preparation ??= prepareWorkspace().catch(() => {}).finally(() => { preparation = undefined; });
+}
+
+function eligibleWorkspaceNavigation(request: Request) {
+  if (request.method !== 'GET' || request.mode !== 'navigate' || request.destination !== 'document' ||
+      ['authorization','rsc','next-action','next-router-prefetch','next-router-state-tree'].some(h => request.headers.has(h))) return false;
+  const url = new URL(request.url);
+  if (url.origin !== experimentalOrigin) return false;
+  const uuid = '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
+  const item = url.searchParams.get('item');
+  if (Array.from(url.searchParams).some(([key]) => key !== 'full' && key !== 'item') ||
+      url.searchParams.getAll('full').length > 1 || url.searchParams.getAll('item').length > 1 ||
+      (url.searchParams.has('full') && url.searchParams.get('full') !== '1') ||
+      (item !== null && !new RegExp('^' + uuid + '$', 'i').test(item))) return false;
+  if (['/', '/map', '/list'].includes(url.pathname)) return true;
+  const scoped = new RegExp('^/p/[a-z0-9][a-z0-9_-]*(?:/list|/edit/(' + uuid + '))?/?$', 'i').exec(url.pathname);
+  const legacy = new RegExp('^/manage/edit/(' + uuid + ')/?$', 'i').exec(url.pathname);
+  const match = scoped ?? legacy;
+  return !!match && (!match[1] || !item || item === match[1]);
+}
+
+async function savedWorkspace(request: Request) {
+  if (!eligibleWorkspaceNavigation(request)) return;
+  const meta = await (await caches.open(shellCache)).match(shellEndpoint);
+  const assets = storedAssets(meta);
+  if (!assets) return;
+  const code = await caches.open(codeCache);
+  for (const path of Object.values(assets)) {
+    const req = new Request(experimentalOrigin + path);
+    const response = await code.match(req);
+    if (!response || !cacheableCode(req, response)) return;
+  }
+  return offlineShell(assets.script, assets.style, 'GET');
 }
 
 const precacheEntries = self.__SW_MANIFEST;
@@ -56,6 +142,7 @@ const approvedEntries = experiment ? precacheEntries?.filter(entry =>
 ).map(entry => ({ ...(typeof entry === 'string' ? {url:entry} : entry), revision:null })) : precacheEntries;
 
 if (experiment) {
+  self.addEventListener('install', event => event.waitUntil(refreshWorkspace()));
   // Legacy Serwist rules could cache arbitrary pages, redirects and remote
   // images in several caches. Apply the same allowlist to each stored key.
   self.addEventListener('activate', event => {
@@ -64,6 +151,10 @@ if (experiment) {
         const cache = await caches.open(name);
         for (const request of await cache.keys()) {
           const url = new URL(request.url);
+          if (name === shellCache && request.url === shellEndpoint) {
+            const meta = await cache.match(request);
+            if (storedAssets(meta)) continue;
+          }
           if (requiresNetwork(url, request)) {
             await cache.delete(request);
           } else if (codeAsset(url)) {
@@ -72,6 +163,7 @@ if (experiment) {
           }
         }
       }
+      await refreshWorkspace();
     })());
   });
 }
@@ -87,11 +179,18 @@ const serwist = new Serwist({
   runtimeCaching: [
     // Serwist Cache Storage can retain a response even when its HTTP policy is
     // no-store. These reads have to pass the current edge fence/auth checks.
-    { matcher: ({ url, request }) => requiresNetwork(url, request), handler: new NetworkOnly({ fetchOptions: { cache: 'no-store' } }) },
+    { matcher: ({ url, request }) => requiresNetwork(url, request), handler: new NetworkOnly({ fetchOptions: { cache: 'no-store' }, plugins: experiment ? [{
+      handlerDidError: ({request}) => savedWorkspace(request),
+      handlerDidRespond: async ({request, response}) => {
+        // A successful private grant fetch is a real connected full-app visit.
+        if (response?.status === 200 && request.url === experimentalOrigin + '/api/offline-capability')
+          await refreshWorkspace();
+      },
+    }] : [] }) },
     {
       matcher: ({url}) => experiment && codeAsset(url),
       handler: new CacheFirst({
-        cacheName: 'experiment-immutable-code',
+        cacheName: codeCache,
         fetchOptions: { credentials: 'omit', redirect: 'error' },
         plugins: [{cacheWillUpdate: ({request, response}) => cacheableCode(request, response) ? response : null}],
       }),
