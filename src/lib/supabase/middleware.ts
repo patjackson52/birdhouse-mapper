@@ -5,9 +5,22 @@ import { getPublicOrigin } from '@/lib/domains/public-origin';
 import { resolveTenant } from '@/lib/tenant/resolve';
 
 export async function updateSession(request: NextRequest) {
-  let supabaseResponse = NextResponse.next({
-    request,
-  });
+  const appHeaders = new Headers();
+  const responseCookies = new NextResponse().cookies;
+
+  function withCookies(response: NextResponse) {
+    for (const cookie of responseCookies.getAll()) response.cookies.set(cookie);
+    return response;
+  }
+
+  // Build the request-header overrides after Supabase has refreshed the request cookies.
+  function continueRequest() {
+    return withCookies(NextResponse.next({ request, headers: appHeaders }));
+  }
+
+  function redirect(destination: string | URL, status?: number) {
+    return withCookies(NextResponse.redirect(destination, status));
+  }
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -21,11 +34,8 @@ export async function updateSession(request: NextRequest) {
           cookiesToSet.forEach(({ name, value }: { name: string; value: string }) =>
             request.cookies.set(name, value)
           );
-          supabaseResponse = NextResponse.next({
-            request,
-          });
           cookiesToSet.forEach(({ name, value, options }: { name: string; value: string; options: CookieOptions }) =>
-            supabaseResponse.cookies.set(name, value, options)
+            responseCookies.set(name, value, options)
           );
         },
       },
@@ -57,7 +67,7 @@ export async function updateSession(request: NextRequest) {
   if (!tenant) {
     const url = request.nextUrl.clone();
     url.pathname = '/not-found';
-    return NextResponse.rewrite(url);
+    return withCookies(NextResponse.rewrite(url));
   }
 
   // Platform context — handle entirely here, then return early
@@ -73,13 +83,13 @@ export async function updateSession(request: NextRequest) {
 
     // Always pass through static assets and auth callbacks
     if (isStaticAsset || isAuthCallback) {
-      supabaseResponse.headers.set('x-tenant-source', 'platform');
-      return supabaseResponse;
+      appHeaders.set('x-tenant-source', 'platform');
+      return continueRequest();
     }
 
     // Onboard requires auth
     if (isOnboard && !user) {
-      return NextResponse.redirect(new URL('/signup', publicOrigin));
+      return redirect(new URL('/signup', publicOrigin));
     }
 
     // Authenticated user on root — route to org or onboard
@@ -96,43 +106,43 @@ export async function updateSession(request: NextRequest) {
       const org = (membership?.orgs as any);
       if (org?.slug) {
         if (process.env.FAIRBANKS_STAGING_HOST) {
-          return NextResponse.redirect(new URL('/manage', publicOrigin));
+          return redirect(new URL('/manage', publicOrigin));
         }
         // Prefer the org's primary custom domain, fall back to platform subdomain
         const primaryDomain = org.custom_domains?.find((d: any) => d.is_primary)?.domain;
         if (primaryDomain) {
-          return NextResponse.redirect(new URL(`https://${primaryDomain}/manage`));
+          return redirect(new URL(`https://${primaryDomain}/manage`));
         }
         const platformDomain = process.env.PLATFORM_DOMAIN;
-        return NextResponse.redirect(
+        return redirect(
           new URL(`https://${org.slug}.${platformDomain}/manage`)
         );
       }
-      return NextResponse.redirect(new URL('/onboard', publicOrigin));
+      return redirect(new URL('/onboard', publicOrigin));
     }
 
     // All other platform routes (/, /signup, /signin, /onboard with auth) — pass through
-    supabaseResponse.headers.set('x-tenant-source', 'platform');
+    appHeaders.set('x-tenant-source', 'platform');
     // Set cookie so client components (Navigation) can detect platform context
-    supabaseResponse.cookies.set('x-tenant-source', 'platform', {
+    responseCookies.set('x-tenant-source', 'platform', {
       httpOnly: false,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
       path: '/',
     });
-    return supabaseResponse;
+    return continueRequest();
   }
 
   // Inject tenant context as headers for server components
-  supabaseResponse.headers.set('x-org-id', tenant.orgId);
-  supabaseResponse.headers.set('x-org-slug', tenant.orgSlug);
+  appHeaders.set('x-org-id', tenant.orgId);
+  appHeaders.set('x-org-slug', tenant.orgSlug);
   // Clear platform cookie in org context (in case user navigated from platform domain)
-  supabaseResponse.cookies.delete('x-tenant-source');
-  supabaseResponse.headers.set('x-tenant-source', tenant.source);
-  if (tenant.propertyId) supabaseResponse.headers.set('x-property-id', tenant.propertyId);
-  if (tenant.propertySlug) supabaseResponse.headers.set('x-property-slug', tenant.propertySlug);
+  responseCookies.delete('x-tenant-source');
+  appHeaders.set('x-tenant-source', tenant.source);
+  if (tenant.propertyId) appHeaders.set('x-property-id', tenant.propertyId);
+  if (tenant.propertySlug) appHeaders.set('x-property-slug', tenant.propertySlug);
   if (request.nextUrl.searchParams.get('preview') === 'true') {
-    supabaseResponse.headers.set('x-preview', 'true');
+    appHeaders.set('x-preview', 'true');
   }
 
   // Flag admin routes so root layout can skip Puck chrome
@@ -143,7 +153,7 @@ export async function updateSession(request: NextRequest) {
     pathname.startsWith('/account') ||
     pathname.startsWith('/setup');
   if (isAdminContext) {
-    supabaseResponse.headers.set('x-is-admin-route', 'true');
+    appHeaders.set('x-is-admin-route', 'true');
   }
 
   // --- QR code redirect handler ---
@@ -183,13 +193,13 @@ export async function updateSession(request: NextRequest) {
           ip_hash_param: ipHash,
         });
 
-        return NextResponse.redirect(destination, 302);
+        return redirect(destination, 302);
       }
     }
     // Slug not found — return 404
     const url = request.nextUrl.clone();
     url.pathname = '/not-found';
-    return NextResponse.rewrite(url);
+    return withCookies(NextResponse.rewrite(url));
   }
 
   // --- IA migration redirects ---
@@ -197,7 +207,7 @@ export async function updateSession(request: NextRequest) {
   if (iaRedirect) {
     const url = publicURL();
     url.pathname = iaRedirect;
-    return NextResponse.redirect(url, 308);
+    return redirect(url, 308);
   }
 
   // --- Setup complete check ---
@@ -222,7 +232,7 @@ export async function updateSession(request: NextRequest) {
 
       if (setupComplete) {
         // Set cookie so we don't check DB on every request
-        supabaseResponse.cookies.set('setup_done', 'true', {
+        responseCookies.set('setup_done', 'true', {
           httpOnly: true,
           secure: process.env.NODE_ENV === 'production',
           sameSite: 'lax',
@@ -232,7 +242,7 @@ export async function updateSession(request: NextRequest) {
         // Redirect to setup
         const url = publicURL();
         url.pathname = '/setup';
-        return NextResponse.redirect(url);
+        return redirect(url);
       }
     }
   }
@@ -260,14 +270,14 @@ export async function updateSession(request: NextRequest) {
     );
 
   if (!isProtectedRoute) {
-    return supabaseResponse;
+    return continueRequest();
   }
 
   if (!user) {
     const url = publicURL();
     url.pathname = '/login';
     url.searchParams.set('redirect', pathname);
-    return NextResponse.redirect(url);
+    return redirect(url);
   }
 
   // Single combined profile query for admin + temp status
@@ -298,14 +308,14 @@ export async function updateSession(request: NextRequest) {
     const url = publicURL();
     url.pathname = '/session-expired';
     if (convertible) url.searchParams.set('convertible', 'true');
-    return NextResponse.redirect(url);
+    return redirect(url);
   }
 
   // Temp users cannot access admin routes
   if (profile?.is_temporary && (pathname.startsWith('/admin') || pathname.startsWith('/org') || /^\/p\/[^/]+\/admin/.test(pathname))) {
     const url = publicURL();
     url.pathname = '/manage';
-    return NextResponse.redirect(url);
+    return redirect(url);
   }
 
   // Platform admin routes: only is_platform_admin users
@@ -313,10 +323,10 @@ export async function updateSession(request: NextRequest) {
     if (!profile?.is_platform_admin) {
       const url = publicURL();
       url.pathname = '/';
-      return NextResponse.redirect(url);
+      return redirect(url);
     }
     // Override tenant source so root layout renders minimal shell (no org theme)
-    supabaseResponse.headers.set('x-tenant-source', 'platform');
+    appHeaders.set('x-tenant-source', 'platform');
   }
 
   // Non-admin users cannot access admin routes
@@ -341,7 +351,7 @@ export async function updateSession(request: NextRequest) {
     if (!isAdmin) {
       const url = publicURL();
       url.pathname = '/manage';
-      return NextResponse.redirect(url);
+      return redirect(url);
     }
   }
 
@@ -365,7 +375,7 @@ export async function updateSession(request: NextRequest) {
       const editMatch = pathname.match(/^\/manage\/edit\/(.+)$/);
       if (editMatch) {
         url.pathname = `/p/${defaultPropSlug}/edit/${editMatch[1]}`;
-        return NextResponse.redirect(url, 308);
+        return redirect(url, 308);
       }
 
       // /manage/update?item=X → /p/[slug]/update/X (new type picker).
@@ -377,17 +387,17 @@ export async function updateSession(request: NextRequest) {
         url.pathname = itemId
           ? `/p/${defaultPropSlug}/update/${itemId}`
           : `/p/${defaultPropSlug}`;
-        return NextResponse.redirect(url, 308);
+        return redirect(url, 308);
       }
 
       if (manageMap[pathname]) {
         url.pathname = manageMap[pathname];
-        return NextResponse.redirect(url, 308);
+        return redirect(url, 308);
       }
     }
   }
 
-  return supabaseResponse;
+  return continueRequest();
 }
 
 /**
