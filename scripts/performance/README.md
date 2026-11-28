@@ -10,6 +10,7 @@ Place the operator configuration on the encrypted volume, with permissions 0600 
 |---|---|
 | `target`, `origin`, `expectedMarkers` | Target label (`production`, `migration`, `experiment`, or loopback `fixture`), exact origin with no trailing slash, independently verified published marker count. |
 | `minCU`, `maxCU` | For the experiment, identify the active Neon capacity profile (0.25–2 or 1–2 CU). Cold evidence must report the same limits. Compare profiles in separate groups. |
+| `projectionVersion` | For the experiment, specify `original` or `deduplicated` SQL projection. Untagged historical rows predate the deduplicated implementation. |
 | `headlineSelector`, `visualSelector`, `mapNavSelector` | Select the actual visible hero headline, primary visual and actionable Map link. Calibrate these once against each design's equivalent content. Do not use a spinner, an unrelated below-fold picture, or a navigation logo as a surrogate for the primary visual. The default selectors support explicit `data-perf-*` annotations and ordinary hero assets. |
 | `signinSelector` | Optional visible Sign In link for isolated staging. |
 | `qrPath` | Existing kiosk path, isolated staging only. Some existing QR destinations are landing pages. QR timing includes following the redirect and clicking their Map navigation. |

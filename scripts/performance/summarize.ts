@@ -4,6 +4,7 @@ interface Row {
   target: string;
   databaseMinCU?: number;
   databaseMaxCU?: number;
+  projectionVersion?: string;
   profile: string;
   scenario: string;
   infra: string;
@@ -33,6 +34,7 @@ async function main() {
       parts = [r.target, r.profile, r.scenario, r.infra, r.cache, r.chromium];
     if (r.databaseMinCU !== undefined && r.databaseMaxCU !== undefined)
       parts.push('cu-' + r.databaseMinCU + '-' + r.databaseMaxCU);
+    if (r.projectionVersion) parts.push('sql-' + r.projectionVersion);
     const key = parts.join('|');
     if (!/^[a-zA-Z0-9.|-]+$/.test(key)) throw Error('unknown aggregate labels');
     const rows = groups.get(key) || [];

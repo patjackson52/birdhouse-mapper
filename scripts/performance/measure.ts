@@ -24,6 +24,7 @@ type Config = {
   target: 'fixture' | 'production' | 'migration' | 'experiment';
   minCU?: number;
   maxCU?: number;
+  projectionVersion?: 'original' | 'deduplicated';
   origin: string;
   expectedMarkers: number;
   qrPath?: string;
@@ -89,6 +90,8 @@ function configuration(): Config {
   if (scenario === 'qr' && (!c.qrPath || !/^\/go\/[^/?#]+$/.test(c.qrPath))) throw Error('QR fixture');
   if (c.target === 'experiment' && (!(c.minCU === 0.25 || c.minCU === 1) || c.maxCU !== 2))
     throw Error('missing experimental capacity profile');
+  if (c.target === 'experiment' && !['original', 'deduplicated'].includes(c.projectionVersion || ''))
+    throw Error('missing experimental SQL implementation');
   if (appCold && (scenario !== 'sign-in' || c.target !== 'experiment')) throw Error('app-cold scenario');
   if (scenario === 'protected' && (!c.memberText || !c.cookies?.length || fs.statSync(filename).mode & 0o077))
     throw Error('protected fixture');
@@ -452,7 +455,9 @@ async function main() {
           const base = {
             schema: 1,
             target: c.target,
-            ...(c.target === 'experiment' ? { databaseMinCU: c.minCU, databaseMaxCU: c.maxCU } : {}),
+            ...(c.target === 'experiment'
+              ? { databaseMinCU: c.minCU, databaseMaxCU: c.maxCU, projectionVersion: c.projectionVersion }
+              : {}),
             profile,
             scenario,
             infra: options.infra,
