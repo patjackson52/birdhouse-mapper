@@ -36,6 +36,10 @@ test("HTML and inline map JSON only include the closed, escaped projection", asy
     const res = await dispatch(req(path), e, context),
       html = await res.text();
     assert.equal(res.status, 200);
+    assert.equal(
+      res.headers.get("referrer-policy"),
+      "strict-origin-when-cross-origin",
+    );
     assert.match(res.headers.get("cache-control"), /no-store/);
     assert.doesNotMatch(html, /not-for-clients|javascript:thing|<script>alert/);
   }

@@ -19,7 +19,7 @@ const headers = {
   "cdn-cache-control": "no-store",
   "cloudflare-cdn-cache-control": "no-store",
   "x-content-type-options": "nosniff",
-  "referrer-policy": "same-origin",
+  "referrer-policy": "strict-origin-when-cross-origin",
 };
 function result(
   status: number,

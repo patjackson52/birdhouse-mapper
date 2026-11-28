@@ -148,7 +148,11 @@ try {
   await page.route("**/*", async (route) => {
     const r = route.request(),
       url = new URL(r.url());
-    if (url.host === "tile.openstreetmap.org")
+    if (url.host === "tile.openstreetmap.org") {
+      assert.equal(
+        await r.headerValue("referer"),
+        "https://" + fixtureHost + "/",
+      );
       return route.fulfill({
         contentType: "image/png",
         body: Buffer.from(
@@ -156,6 +160,7 @@ try {
           "base64",
         ),
       });
+    }
     if (url.host !== fixtureHost) {
       outside++;
       return route.abort();

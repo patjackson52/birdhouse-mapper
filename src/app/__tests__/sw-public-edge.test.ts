@@ -1,13 +1,22 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+type CacheCheck = (input: {
+  request: Request;
+  response: Response;
+}) => Response | null;
 type Rule = {
-  matcher: (input: { url: URL; sameOrigin: boolean }) => boolean;
+  matcher: (input: {
+    url: URL;
+    sameOrigin: boolean;
+    request: Request;
+  }) => boolean;
   handler: object;
 };
 type Config = {
   runtimeCaching: Rule[];
-  precacheEntries: Array<string | { url: string }>;
+  precacheEntries: Array<string | { url: string; revision?: string | null }>;
+  precacheOptions?: { plugins: { cacheWillUpdate: CacheCheck }[] };
 };
 const state = vi.hoisted(() => ({ config: null as Config | null }));
 vi.mock("@serwist/next/worker", () => ({ defaultCache: [] }));
@@ -24,7 +33,11 @@ vi.mock("serwist", () => ({
   StaleWhileRevalidate: class {},
   ExpirationPlugin: class {},
 }));
+
 const host = "https://fairbanks-eagle-performance.patjackson52.workers.dev";
+const chunk = "/_next/static/chunks/app/manage/page-aabbccdd11223344.js";
+const edgeBundle = "/_edge/static/map-ABCD2345.js";
+const tile = "https://a.tile.openstreetmap.org/16/1/2.png";
 async function install(origin = host) {
   vi.resetModules();
   const listeners: Record<
@@ -35,9 +48,11 @@ async function install(origin = host) {
     location: new URL(origin),
     __SW_MANIFEST: [
       "/",
-      "/_edge/asset/opaque",
-      "/_next/static/chunks/code.js",
+      { url: chunk, revision: "legacy-revision" },
+      edgeBundle,
       "/manage/add",
+      "/_edge/asset/opaque",
+      "/published-page",
     ],
     addEventListener: (name: string, fn: (typeof listeners)[string]) => {
       listeners[name] = fn;
@@ -47,65 +62,126 @@ async function install(origin = host) {
   const config = state.config!;
   const rule = config.runtimeCaching[0];
   return {
-    listeners,
     config,
-    check(path: string) {
-      const url = new URL(path, origin);
-      return rule.matcher({ url, sameOrigin: url.origin === origin });
-    },
     rule,
+    listeners,
+    check(path: string, headers?: HeadersInit) {
+      const url = new URL(path, origin);
+      return rule.matcher({
+        url,
+        sameOrigin: url.origin === origin,
+        request: new Request(url, { headers }),
+      });
+    },
   };
 }
 afterEach(() => vi.unstubAllGlobals());
+
 describe("public edge service worker", () => {
-  it("routes mutable publications, sessions, private files and scoped APIs through NetworkOnly before the other handlers", async () => {
-    const { check, config, rule } = await install();
+  it("checks all other documents, legacy redirects, remote files and unknown future pages on the network", async () => {
+    const { config, rule, check } = await install();
     expect(rule.handler.constructor.name).toBe("NetworkOnly");
     for (const path of [
       "/",
       "/map?item=x",
-      "/_edge/asset/x",
+      "/manage",
+      "/manage/add",
+      "/p/site/edit/item",
+      "/p/site/admin",
+      "/arbitrary-published-page",
+      "/future/new-route",
       "/_next/image?url=x",
-      "/login",
       "/api/auth/callback",
-      "/org/members",
-      "/p/site/admin/settings",
-      "/?preview=true",
-      "https://api.invalid/storage/v1/object/authenticated/x",
-      "https://api.invalid/auth/v1/user",
-      "https://api.invalid/rest/v1/items",
-      "https://blob.invalid/x?X-Goog-Signature=x",
+      "/_edge/asset/file",
+      "/_edge/static/secret.jpg",
+      "/_next/static/chunks/app/page.js",
+      chunk + "?key=x",
+      "https://api.invalid/storage/v1/object/public/img",
+      "https://cdn.invalid/a.png",
+      "https://tile.openstreetmap.org.evil.invalid/16/1/2.png",
+      "https://evil-tile.openstreetmap.org/16/1/2.png",
+      "https://tile.openstreetmap.org/profile.png",
+      tile + "?token=x",
+      "http://tile.openstreetmap.org/16/1/2.png",
+      "https://a.tile.openstreetmap.org:8081/16/1/2.png",
     ])
       expect(check(path), path).toBe(true);
     for (const path of [
-      "/manage/add",
-      "/p/site/edit/item",
-      "/p/site/update/item/type",
-      "/_edge/static/map-HASH.js",
-      "/_next/static/chunks/HASH.js",
-      "https://tile.openstreetmap.org/1/1/1.png",
+      chunk,
+      edgeBundle,
+      "/_edge/static/site-ABCD2345.css",
+      "/_next/static/css/aabbccdd11223344.css",
+      tile,
+      "https://tile.openstreetmap.org/16/1/2.png",
+      "https://b.basemaps.cartocdn.com/dark_all/16/1/2@2x.png",
+      "https://tiles.stadiamaps.com/tiles/stamen_watercolor/16/1/2.jpg",
+      "https://c.tile.opentopomap.org/16/1/2.png",
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/16/1/2",
     ])
       expect(check(path), path).toBe(false);
+    expect(check(chunk, { rsc: "1" })).toBe(true);
+    expect(check(tile, { authorization: "Bearer fixture" })).toBe(true);
     expect(config.precacheEntries).toEqual([
-      "/_next/static/chunks/code.js",
-      "/manage/add",
+      { url: chunk, revision: null },
+      { url: edgeBundle, revision: null },
     ]);
   });
-  it("removes earlier cached sensitive responses on activation and leaves tiles and editor routes intact", async () => {
-    const { listeners } = await install();
-    const cache = {
-      keys: vi.fn(async () =>
-        ["/map", "/manage/add", "/_edge/asset/x"].map(
-          (p) => new Request(host + p),
-        ),
-      ),
-      delete: vi.fn(async (_request: Request) => true),
-    };
-    const open = vi.fn(async () => cache);
-    vi.stubGlobal("caches", {
-      keys: async () => ["others", "map-tiles", "next-static-js-assets"],
-      open,
+  it("checks the response MIME and cache policy before persisting content-addressed code", async () => {
+    const { config } = await install();
+    const validate = config.precacheOptions!.plugins[0].cacheWillUpdate;
+    const request = new Request(host + chunk);
+    const response = new Response("test", {
+      headers: {
+        "content-type": "text/javascript; charset=utf-8",
+        "cache-control": "public, max-age=31536000, immutable",
+      },
     });
+    expect(validate({ request, response })).toBe(response);
+    for (const [type, policy] of [
+      ["text/html", "public, immutable"],
+      ["text/javascript", "private, no-store"],
+      ["text/javascript", "public, immutable, private"],
+    ]) {
+      expect(
+        validate({
+          request,
+          response: new Response("", {
+            headers: { "content-type": type, "cache-control": policy },
+          }),
+        }),
+      ).toBeNull();
+    }
+  });
+  it("scrubs arbitrary legacy cache names and retains only public tiles and verified code", async () => {
+    const { listeners } = await install();
+    const kept = new Response("test", {
+      headers: {
+        "content-type": "text/javascript",
+        "cache-control": "public, immutable",
+      },
+    });
+    const cache = (paths: string[], response = kept) => ({
+      keys: vi.fn(async () =>
+        paths.map((path) => new Request(new URL(path, host))),
+      ),
+      match: vi.fn(async () => response),
+      delete: vi.fn(async (_request: Request) => true),
+    });
+    const urls = cache(["/map", "/manage", "/published-page", chunk]);
+    const images = cache([tile, "https://evil.invalid/private.png"]);
+    const old = cache(
+      [edgeBundle],
+      new Response("<html>member page</html>", {
+        headers: { "content-type": "text/html" },
+      }),
+    );
+    const buckets: Record<string, ReturnType<typeof cache>> = {
+      other: urls,
+      "map-tiles": images,
+      "previous-unknown-name": old,
+    };
+    const open = vi.fn(async (name: string) => buckets[name]);
+    vi.stubGlobal("caches", { keys: async () => Object.keys(buckets), open });
     let done: Promise<unknown> | undefined;
     listeners.activate({
       waitUntil: (task) => {
@@ -113,19 +189,22 @@ describe("public edge service worker", () => {
       },
     });
     await done;
-    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledTimes(3);
     expect(
-      cache.delete.mock.calls.map(
-        (call) => new URL(call[0].url).pathname,
-      ),
-    ).toEqual(["/map", "/_edge/asset/x"]);
+      urls.delete.mock.calls.map(([request]) => new URL(request.url).pathname),
+    ).toEqual(["/map", "/manage", "/published-page"]);
+    expect(images.delete.mock.calls.map(([request]) => request.url)).toEqual([
+      "https://evil.invalid/private.png",
+    ]);
+    expect(old.delete).toHaveBeenCalledTimes(1);
   });
-  it("preserves the existing service worker configuration on other hosts", async () => {
-    const { listeners, check, config } = await install(
+  it("leaves previous scope rules and install data on ordinary hosts untouched", async () => {
+    const { config, check, listeners } = await install(
       "https://unrelated.invalid",
     );
-    expect(check("/map")).toBe(false);
+    expect(check("/manage")).toBe(false);
+    expect(config.precacheEntries).toContain("/manage/add");
+    expect(config.precacheOptions).toBeUndefined();
     expect(listeners.activate).toBeUndefined();
-    expect(config.precacheEntries).toContain("/");
   });
 });
