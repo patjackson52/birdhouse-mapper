@@ -186,7 +186,7 @@ async function database(c: Config) {
     u.searchParams.set('cursor', r.pagination.cursor);
   } while (true);
   operations.sort((a, b) => date(a.start) - date(b.start));
-  return { idle: endpoint.current_state === 'idle', operations };
+  return { idle: endpoint.current_state === 'idle', active: endpoint.current_state === 'active', operations };
 }
 
 async function main() {
@@ -325,13 +325,12 @@ async function main() {
   const otherRevisionsDrained = Array.from(otherRevisions.values()).every(
     (o) => !o.positive || Array.from(o.zeros).some(([time, states]) => time > o.positive && states.size === 2),
   );
-  const ready =
+  const servicesAtZero =
     otherRevisionsDrained &&
     services.every((s) => s.route.ready && s.route.expectedIngress) &&
-    neon.idle &&
-    !!noLaterStart &&
     lastZero > invalidate;
-  const zero = ready ? 0 : null;
+  const ready = servicesAtZero && neon.idle && !!noLaterStart;
+  const zero = servicesAtZero ? 0 : null;
   console.log(
     JSON.stringify({
       target: c.target,
@@ -343,9 +342,11 @@ async function main() {
       apiActive: zero,
       apiIdle: zero,
       databaseIdle: neon.idle,
+      databaseActive: neon.active,
       commonZeroUtc: stamp(lastZero),
       suspendFinishedUtc: suspend?.finish || null,
       coldReady: ready,
+      servicesAtZero,
       otherRevisionsDrained,
       matchingZeroSamples: zeroTimes.length,
       firstCommonZeroUtc: stamp(zeroTimes[0]),

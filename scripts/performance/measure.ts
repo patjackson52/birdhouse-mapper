@@ -38,7 +38,8 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const options = Object.fromEntries(process.argv.slice(2).map((arg) => arg.split('=', 2)));
 const scenario = options.scenario as Scenario;
 const profile = options.profile;
-const cold = options.infra === 'cold';
+const appCold = options.infra === 'app-cold-db-active';
+const cold = options.infra === 'cold' || appCold;
 const runs = Number(options.runs || (cold ? 1 : 5));
 const cachePair = options.pair !== 'no';
 const readyTimeout = 90000;
@@ -54,7 +55,7 @@ function configuration(): Config {
     !['production', 'migration', 'experiment', 'fixture'].includes(c.target) ||
     !scenarios.includes(scenario) ||
     !['desktop', 'mobile4g'].includes(profile) ||
-    !['warm', 'cold'].includes(options.infra) ||
+    !['warm', 'cold', 'app-cold-db-active'].includes(options.infra) ||
     !Number.isInteger(runs) ||
     runs < 1 ||
     runs > 50 ||
@@ -84,6 +85,7 @@ function configuration(): Config {
   if (c.target === 'fixture' ? !['localhost', '127.0.0.1', '[::1]'].includes(u.hostname) : u.protocol !== 'https:')
     throw Error('transport');
   if (scenario === 'qr' && (!c.qrPath || !/^\/go\/[^/?#]+$/.test(c.qrPath))) throw Error('QR fixture');
+  if (appCold && (scenario !== 'sign-in' || c.target !== 'experiment')) throw Error('app-cold scenario');
   if (scenario === 'protected' && (!c.memberText || !c.cookies?.length || fs.statSync(filename).mode & 0o077))
     throw Error('protected fixture');
   if (
@@ -109,8 +111,8 @@ function coldProof(target: Config['target']) {
     p.appIdle !== 0 ||
     p.apiActive !== 0 ||
     p.apiIdle !== 0 ||
-    p.databaseIdle !== true ||
-    p.coldReady !== true ||
+    p.databaseIdle !== !appCold ||
+    (appCold ? p.servicesAtZero !== true || p.databaseActive !== true : p.coldReady !== true) ||
     p.otherRevisionsDrained !== true ||
     !Number.isFinite(measured) ||
     measured > Date.now() ||
@@ -126,6 +128,7 @@ function coldProof(target: Config['target']) {
     observedAtUtc: new Date(measured).toISOString(),
     commonZeroUtc: new Date(p.commonZeroUtc).toISOString(),
     suspendFinishedUtc: new Date(p.suspendFinishedUtc).toISOString(),
+    databaseIdle: p.databaseIdle as boolean,
   };
 }
 
@@ -213,24 +216,26 @@ async function contextFor(browser: Awaited<ReturnType<typeof chromium.launch>>, 
     visual: config.visualSelector || hero,
     nav: config.mapNavSelector || mapNav,
   };
-  const feedbackTimes: number[] = [];
+  const feedbackTimes: { t: number; painted: boolean }[] = [];
   if (scenario.endsWith('sign-in')) {
-    await ctx.exposeBinding('__perfFeedback', (source, t: number) => {
+    await ctx.exposeBinding('__perfFeedback', (source, t: number, painted: boolean) => {
       if (
         source.frame === source.page.mainFrame() &&
         new URL(source.frame.url()).origin === config.origin &&
         Number.isFinite(t)
       )
-        feedbackTimes.push(t);
+        feedbackTimes.push({ t, painted: painted === true });
     });
     await ctx.addInitScript({
       content: `if (window===window.top && location.origin===${JSON.stringify(config.origin)}) {
       document.addEventListener('DOMContentLoaded', () => {
         const status=document.querySelector('#wake-status,[data-perf-wake-feedback]');
         if(!status)return;
+        const visible=()=>status.textContent.trim() && status.checkVisibility({visibilityProperty:true,opacityProperty:true}) && status.getBoundingClientRect().height>0;
         new MutationObserver(()=>requestAnimationFrame(()=>{
-          if(status.textContent.trim() && status.checkVisibility({visibilityProperty:true,opacityProperty:true}) && status.getBoundingClientRect().height>0)
-            window.__perfFeedback(performance.timeOrigin+performance.now());
+          if(!visible())return;
+          window.__perfFeedback(performance.timeOrigin+performance.now(),false);
+          requestAnimationFrame(()=>{if(visible())window.__perfFeedback(performance.timeOrigin+performance.now(),true);});
         })).observe(status,{childList:true,subtree:true,characterData:true});
       },{once:true});
     }`,
@@ -386,6 +391,12 @@ async function runScenario(instance: Awaited<ReturnType<typeof contextFor>>, c: 
       catch{return false;}};
     return Array.from(document.images).filter(img=>bad(img.currentSrc||img.src)).length;
   })()`);
+  const feedbackAfterClick = (painted: boolean) => {
+    if (clickAt === null) return null;
+    const clickTime = clickAt;
+    const record = feedbackTimes.find((f) => f.t >= clickTime && f.t <= end && f.painted === painted);
+    return record ? rounded(record.t - clickTime) : null;
+  };
   return {
     ready: true,
     scopeClean: !forbiddenRequests && !forbiddenImageRefs,
@@ -397,13 +408,8 @@ async function runScenario(instance: Awaited<ReturnType<typeof contextFor>>, c: 
     milestonesMs: aggregateMarks(read, start),
     landing,
     clickOffsetMs: clickAt === null ? null : clickAt - start,
-    wakeFeedbackAfterClickMs:
-      clickAt === null
-        ? null
-        : (() => {
-            const t = feedbackTimes.find((t) => t >= clickAt && t <= end);
-            return t === undefined ? null : rounded(t - clickAt);
-          })(),
+    wakeFeedbackAfterClickMs: feedbackAfterClick(false),
+    wakeFeedbackPaintOpportunityAfterClickMs: feedbackAfterClick(true),
     clickToReadyMs: clickAt === null ? null : rounded(end - clickAt),
     clickMilestonesMs: clickAt && clickRead ? aggregateMarks(clickRead, clickAt) : null,
     markerCount: read.markerCount,

@@ -57,9 +57,11 @@ node --import tsx scripts/performance/smoke.ts
 node --import tsx scripts/performance/measure.ts scenario=direct-map profile=desktop infra=warm runs=5 pair=yes >> "$PERF_AGGREGATES"
 node --import tsx scripts/performance/measure.ts scenario=landing profile=mobile4g infra=warm runs=5 pair=yes >> "$PERF_AGGREGATES"
 node --import tsx scripts/performance/measure.ts scenario=direct-map profile=desktop infra=cold runs=1 pair=no trial=1 >> "$PERF_AGGREGATES"
+node --import tsx scripts/performance/measure.ts scenario=sign-in profile=desktop infra=app-cold-db-active runs=1 pair=no trial=2 >> "$PERF_AGGREGATES"
 node --import tsx scripts/performance/summarize.ts < "$PERF_AGGREGATES"
 ```
 
+The `app-cold-db-active` variant is limited to anonymous experimental Sign In. It requires separate evidence that both Cloud Run revisions remain at zero after a public landing resumed the database and that Neon reports active. Its wake feedback and click-to-form results have a separate comparison group.
 
 ## Provider evidence
 

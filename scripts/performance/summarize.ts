@@ -60,7 +60,7 @@ async function main() {
         bytesAtReady: metric((r) => r.atReady.transferredBytes),
         requestsAtReady: metric((r) => r.atReady.requests),
         individualCold:
-          rows[0].infra === 'cold'
+          rows[0].infra === 'cold' || rows[0].infra === 'app-cold-db-active'
             ? ok.map((r) => ({
                 trial: r.proof?.trial,
                 firstRequestUtc: r.firstRequestUtc,
