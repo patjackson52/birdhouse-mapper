@@ -271,6 +271,8 @@ SELECT json_agg(json_build_object('public',public,'bucket',bucket_id,'name',name
             require(all(c["domain"] == HOST for c in chunks), "warm_cookie_scope")
             encoded = "".join(c["value"] for c in chunks).removeprefix("base64-")
             session = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+            if int(session["expires_at"]) <= time.time() + 360:
+                session = self.new_admin_session()
         else:
             st, raw, _ = self.call("POST", "/auth/v1/token?grant_type=password",
                                     body={"email": u["email"], "password": u["password"]})
@@ -297,7 +299,7 @@ SELECT json_agg(json_build_object('public',public,'bucket',bucket_id,'name',name
                 scratch = Path(tmp)
                 self.write_browser_state(session, scratch / "session.json")
                 prop_slug = self.sql(f"SELECT slug FROM public.properties WHERE id='{scope}';")
-                config = {"host": HOST, "api": API, "slug": prop_slug, "item": item,
+                config = {"host": HOST, "api": API, "slug": prop_slug, "item": item, "actor": u["id"],
                           "expectedBefore": before, "expectedAfter": after}
                 if sw:
                     secondary = self.sql(f"SELECT k FROM public.properties p CROSS JOIN LATERAL jsonb_object_keys(p.puck_pages) k WHERE p.id='{scope}' AND k~'^/[a-z][a-z0-9-]*/?$' ORDER BY k LIMIT 1;")
@@ -306,8 +308,13 @@ SELECT json_agg(json_build_object('public',public,'bucket',bucket_id,'name',name
                     config["sw"] = {"secondary": secondary, "active": "/_edge/asset/" + approved,
                                     "retired": "/_edge/asset/" + secrets.token_hex(32)}
                 atomic(scratch / "config.json", config)
-                result = subprocess.run(["node", str(Path(__file__).with_name("offline-browser.mjs")), tmp],
-                    capture_output=True, text=True, timeout=300, env={**os.environ, "TMPDIR": tmp})
+                try:
+                    result = subprocess.run(["node", str(Path(__file__).with_name("offline-browser.mjs")), tmp],
+                        capture_output=True, text=True, timeout=360, env={**os.environ, "TMPDIR": tmp})
+                except subprocess.TimeoutExpired:
+                    phase_file = scratch / "phase"
+                    phase = phase_file.read_text() if phase_file.is_file() else "start"
+                    raise ReviewError("timeout_" + (phase if re.fullmatch("[a-z_]+", phase) else "browser")) from None
                 if result.returncode:
                     try:
                         phase = json.loads(result.stdout.strip().splitlines()[-1])["failed"]
@@ -358,15 +365,24 @@ SELECT count(*)=1 FROM public.redirects WHERE slug={literal(slug)} AND org_id='{
         qr_path = self.directory.parent / "tmp" / "perf-experiment-qr.json"
         require(qr_path.parent.is_dir(), "encrypted_tmp_required")
         atomic(qr_path, {"qrPath": "/go/" + slug})
+        self.warm()
+        return {"synthetic_qr_ready": True, "warm_admin_cookie_ready": True, "distinct_admin_session": True,
+                "human_oauth_session_uniquely_scoped": True}
+
+    def new_admin_session(self):
+        u = self.state["admin"]
         st, raw, _ = self.call("POST", "/auth/v1/token?grant_type=password",
                                 body={"email": u["email"], "password": u["password"]})
         require(st == 200, "warm_password_grant")
         warm = json.loads(raw)
-        require(warm["user"]["id"] == u["id"] and unpack(warm["access_token"])["session_id"] !=
-                unpack(u["session"]["access_token"])["session_id"], "warm_separate_session")
-        self.write_browser_state(warm, self.directory / "review-warm-admin-storage.json")
-        return {"synthetic_qr_ready": True, "warm_admin_cookie_ready": True, "distinct_admin_session": True,
-                "human_oauth_session_uniquely_scoped": True}
+        require(warm["user"]["id"] == u["id"] and warm["user"]["user_metadata"].get("perf_review") == self.state["run"]
+                and unpack(warm["access_token"])["session_id"] != unpack(u["session"]["access_token"])["session_id"],
+                "warm_separate_session")
+        return warm
+
+    def warm(self):
+        self.write_browser_state(self.new_admin_session(), self.directory / "review-warm-admin-storage.json")
+        return {"warm_admin_cookie_ready": True, "distinct_admin_session": True}
 
     def clear_benchmarks(self):
         human = self.state.get("human_oauth_test")
@@ -467,7 +483,7 @@ if __name__ == "__main__":
         parser.add_argument("--operator-dir", required=True, type=Path)
         parser.add_argument("--oauth-start")
         parser.add_argument("--oauth-end")
-        parser.add_argument("step", choices=("prepare", "verify", "offline", "sw", "benchmarks", "finish"))
+        parser.add_argument("step", choices=("prepare", "verify", "offline", "sw", "benchmarks", "warm", "finish"))
         args = parser.parse_args()
         review = AuthReview(args.operator_dir)
         result = (review.benchmarks(args.oauth_start, args.oauth_end) if args.step == "benchmarks"

@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { writeFileSync } from "node:fs";
 import { chromium } from "@playwright/test";
 import { seedLegacy, verifySW } from "./service-worker.mjs";
 
@@ -9,12 +10,17 @@ const saved = JSON.parse(await readFile(join(dir, "session.json"), "utf8"));
 const host = "fairbanks-eagle-performance.patjackson52.workers.dev";
 const api = "fairbanks-compat-perf-89400879355.us-east1.run.app";
 let phase = "configuration", context;
+function setPhase(name) {
+  phase = name;
+  writeFileSync(join(dir, "phase"), name, { mode: 0o600 });
+}
 
 async function stored(page, mode) {
-  return page.evaluate(async ({ item, mode }) => {
-    if (!(await indexedDB.databases()).some((d) => d.name === "birdhousemapper-offline")) return false;
+  return page.evaluate(async ({ item, mode, actor }) => {
+    const name = "birdhousemapper-account-" + actor;
+    if (!(await indexedDB.databases()).some((d) => d.name === name)) return false;
     const db = await new Promise((resolve, reject) => {
-      const open = indexedDB.open("birdhousemapper-offline");
+      const open = indexedDB.open(name);
       open.onsuccess = () => resolve(open.result);
       open.onerror = () => reject(new Error("DB"));
     });
@@ -28,7 +34,7 @@ async function stored(page, mode) {
       });
       return mode === "item" ? Boolean(data) : data.some((m) => m.record_id === item && m.table === "items");
     } finally { db.close(); }
-  }, { item: input.item, mode });
+  }, { item: input.item, mode, actor: input.actor });
 }
 
 async function until(predicate, duration = 45000) {
@@ -43,11 +49,13 @@ async function until(predicate, duration = 45000) {
 try {
   if (input.host !== host || new URL(input.api).hostname !== api ||
       !saved.cookies.every((cookie) => cookie.domain === host)) throw new Error();
-  phase = "browser_start";
+  setPhase("browser_start");
   context = await chromium.launchPersistentContext(join(dir, "profile"), {
     executablePath: process.env.REVIEW_CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     headless: true, viewport: { width: 1200, height: 850 },
   });
+  context.setDefaultTimeout(25000);
+  context.setDefaultNavigationTimeout(45000);
   let sourceAttempts = 0;
   const previous = (hostname) => /(^|\.)supabase\.co$|(^|\.)fairbankseagle\.org$|^fairbanks-eagle-staging\.pages\.dev$|^fairbanks-(?:compat-)?staging-[a-z0-9.-]+\.run\.app$/i.test(hostname);
   const referencesPrevious = (u) => {
@@ -66,10 +74,10 @@ try {
 
     return route.abort();
   });
-  phase = "install_cookie";
+  setPhase("install_cookie");
   await context.addCookies(saved.cookies);
   const origin = "https://" + host;
-  phase = "open_monitor";
+  setPhase("open_monitor");
   const monitor = await context.newPage();
   // A blank local document on the same origin observes only this fixture's
   // IndexedDB transaction while the editor navigates. It runs no app, timers or fetches.
@@ -79,22 +87,22 @@ try {
   if (input.sw) await seedLegacy(monitor, input);
   let swStats;
   const editor = await context.newPage();
-  phase = "full_map_sync";
+  setPhase("full_map_sync");
   await editor.goto(origin + "/map?full=1", { waitUntil: "domcontentloaded", timeout: 65000 });
   await until(() => stored(monitor, "item"), 65000);
-  if (input.sw) swStats = await verifySW(context, monitor, input, until, (value) => { phase = value; });
-  phase = "editor_ready";
+  if (input.sw) swStats = await verifySW(context, monitor, input, until, setPhase);
+  setPhase("editor_ready");
   await editor.goto(origin + "/p/" + encodeURIComponent(input.slug) + "/edit/" + input.item, { waitUntil: "domcontentloaded" });
   await editor.locator("#name").waitFor({ state: "visible", timeout: 45000 });
   await until(async () => (await editor.locator("#type option").count()) > 1);
   if (await editor.locator("#name").inputValue() !== input.expectedBefore) throw new Error();
-  phase = "offline_form_queue";
+  setPhase("offline_form_queue");
   await context.setOffline(true);
   await editor.locator("#name").fill(input.expectedAfter);
   await editor.getByRole("button", { name: "Save Changes" }).click();
   await until(() => stored(monitor, "queue"), 35000);
   await editor.close();
-  phase = "public_visit_preserves_queue";
+  setPhase("public_visit_preserves_queue");
   await context.clearCookies();
   await context.setOffline(false);
   const landing = await context.newPage();
@@ -103,13 +111,14 @@ try {
   if (payload.markers.find((m) => m.id === input.item)?.name !== input.expectedBefore ||
       !(await stored(monitor, "queue"))) throw new Error();
   await landing.close();
-  phase = "reconnect_queue_drain";
+  setPhase("reconnect_queue_drain");
   await context.addCookies(saved.cookies);
   const resumed = await context.newPage();
   await resumed.goto(origin + "/map?full=1", { waitUntil: "domcontentloaded" });
   await until(async () => !(await stored(monitor, "queue")));
-  phase = "unexpected_source_traffic";
+  setPhase("unexpected_source_traffic");
   if (sourceAttempts) throw new Error();
+  setPhase("close_review_browser");
   console.log(JSON.stringify({ offline: true, sw: swStats, prior_origin_requests: sourceAttempts }));
 } catch (err) {
   const detail = String(err);

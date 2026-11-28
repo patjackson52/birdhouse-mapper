@@ -52,12 +52,24 @@ export async function verifySW(context, monitor, input, until, stage) {
   if (statuses[0] !== 200 || statuses[1] !== 404) throw new Error();
   stage("cache_storage_allowlist");
   const counts = await monitor.evaluate(async () => {
-    let code = 0, tiles = 0, forbidden = 0;
+    let code = 0, tiles = 0, forbidden = 0, shellMetadata = 0;
     for (const name of await caches.keys()) {
       const cache = await caches.open(name);
       for (const req of await cache.keys()) {
         const u = new URL(req.url), path = u.pathname;
-        const hashed = /^\/_edge\/static\/(?:map|intent)-[A-Z0-9]{8}\.js$|^\/_edge\/static\/site-[A-Z0-9]{8}\.css$/.test(path) ||
+        if (name === "experiment-offline-workspace-v1" && u.origin === location.origin &&
+            path === "/_edge/offline/shell" && !u.search) {
+          const res = await cache.match(req);
+          const allowed = ["x-offline-shell", "x-offline-script", "x-offline-style"];
+          if (res?.status === 204 && res.headers.get("x-offline-shell") === "1" &&
+              [...res.headers.keys()].every(h => allowed.includes(h)) &&
+              /^\/_edge\/static\/offline-[A-Z0-9]{8}\.js$/.test(res.headers.get("x-offline-script") || "") &&
+              /^\/_edge\/static\/workspace-[A-Z0-9]{8}\.css$/.test(res.headers.get("x-offline-style") || "") &&
+              (await res.arrayBuffer()).byteLength === 0) shellMetadata++;
+          else forbidden++;
+          continue;
+        }
+        const hashed = /^\/_edge\/static\/(?:map|intent|offline)-[A-Z0-9]{8}\.js$|^\/_edge\/static\/(?:site|workspace)-[A-Z0-9]{8}\.css$/.test(path) ||
           /^\/_next\/static\/css\/[a-f0-9]{16,64}\.css$/.test(path) ||
           /^\/_next\/static\/chunks\/(?:[^/?#]+\/)*(?:[a-z0-9_-]+-)?[a-f0-9]{16,64}\.js$/i.test(path);
         if (u.origin === location.origin && !u.search && hashed) {
@@ -82,16 +94,20 @@ export async function verifySW(context, monitor, input, until, stage) {
         else forbidden++;
       }
     }
-    return { code, tiles, forbidden };
+    return { code, tiles, forbidden, shellMetadata };
   });
-  if (!counts.code || counts.forbidden) throw new Error();
+  if (!counts.code || counts.forbidden || counts.shellMetadata !== 1) throw new Error();
   stage("offline_navigation_privacy");
   await context.setOffline(true);
   try {
     for (const path of routes) {
       const p = await context.newPage();
       try {
-        if (!(await networkDenied(p, origin + path))) throw new Error();
+        if (path.startsWith("/p/")) {
+          const res = await p.goto(origin + path, { waitUntil: "domcontentloaded", timeout: 15000 });
+          if (res?.status() !== 200 || res.headers()["x-offline-shell"] !== "1" ||
+              !(await res.text()).includes("<title>Offline workspace</title>")) throw new Error();
+        } else if (!(await networkDenied(p, origin + path))) throw new Error();
       } finally { await p.close(); }
     }
     const denied = await monitor.evaluate(async ({ active, retired }) => {
@@ -103,6 +119,6 @@ export async function verifySW(context, monitor, input, until, stage) {
     if (!denied.every(Boolean)) throw new Error();
   } finally { await context.setOffline(false); }
   return { activated: true, legacy_entries_swept: 6,
-    protected_or_published_navigations_denied_offline: routes.length, revocable_media_denied_offline: 2,
+    protected_or_published_navigations_denied_offline: routes.length - 1, code_only_workspace_navigation: true, revocable_media_denied_offline: 2,
     verified_code_cache_entries: counts.code, approved_tiles: counts.tiles, forbidden_cache_entries: counts.forbidden };
 }
