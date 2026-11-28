@@ -1,0 +1,261 @@
+@import "leaflet/dist/leaflet.css";
+:root {
+  color-scheme: light;
+  --forest: #243b2a;
+  --green: #425d39;
+  --line: #d8ddd0;
+  --paper: #f9faf4;
+  --moss: #c5d3a4;
+  font:
+    16px/1.45 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  color: var(--forest);
+  background: var(--paper);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+a {
+  color: inherit;
+}
+.frame {
+  width: min(1160px, 92%);
+  margin: auto;
+}
+.mast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 0;
+}
+.identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  text-decoration: none;
+  font:
+    600 clamp(1.05rem, 2.4vw, 1.5rem)/1.1 Georgia,
+    serif;
+}
+.identity img {
+  width: 2.2rem;
+  height: 2.2rem;
+  object-fit: contain;
+}
+.mast nav,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+.mast nav a {
+  font-size: 0.93rem;
+  font-weight: 550;
+  text-decoration: none;
+}
+.mast a:hover,
+.mast a:focus {
+  text-decoration: underline;
+}
+.announce {
+  background: var(--forest);
+  color: white;
+  padding: 0.45rem;
+  text-align: center;
+  font-size: 0.85rem;
+}
+.hero {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  min-height: clamp(24rem, 64vh, 43rem);
+  display: grid;
+  align-items: end;
+  color: white;
+  background: linear-gradient(148deg, #869772, #4d684b 53%, #223b32);
+}
+.terrain,
+.hero-photo,
+.shade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -2;
+}
+.terrain {
+  color: #bdcba9;
+  opacity: 0.35;
+}
+.hero-photo {
+  object-fit: cover;
+}
+.shade {
+  background: linear-gradient(0deg, #142a20dc, transparent 84%);
+  z-index: -1;
+}
+.hero .frame {
+  padding: clamp(2.3rem, 6vw, 5.4rem) 0;
+}
+.hero h1 {
+  font:
+    500 clamp(2.7rem, 6.8vw, 6rem)/1 Georgia,
+    serif;
+  letter-spacing: -0.035em;
+  margin: 0;
+  max-width: 20ch;
+}
+.hero p {
+  font-size: clamp(1rem, 1.7vw, 1.45rem);
+  max-width: 60ch;
+  margin: 1rem 0 1.5rem;
+}
+.btn {
+  display: inline-block;
+  padding: 0.65rem 1.1rem;
+  border: 1px solid var(--forest);
+  border-radius: 0.3rem;
+  text-decoration: none;
+  color: var(--forest);
+  background: var(--paper);
+  font-weight: 600;
+}
+.hero .btn {
+  border: 0;
+}
+.content {
+  padding: 1.6rem 0;
+  font-size: 1.06rem;
+}
+.content p {
+  white-space: pre-line;
+  max-width: 76ch;
+}
+.cols,
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  gap: 1.2rem;
+}
+.gallery img,
+.content figure img {
+  width: 100%;
+  height: auto;
+  max-height: 23rem;
+  object-fit: cover;
+}
+figure {
+  margin: 1rem 0;
+}
+figcaption,
+footer {
+  color: #465845;
+}
+footer {
+  padding: 1.5rem 0;
+  border-top: 1px solid var(--line);
+  font-size: 0.9rem;
+}
+.mapbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.8rem 0;
+}
+.mapbar h1 {
+  margin: 0;
+  font:
+    500 clamp(1.3rem, 3vw, 2rem)/1.15 Georgia,
+    serif;
+}
+.mapbar a {
+  font-size: 0.9rem;
+}
+.map-canvas {
+  height: min(76vh, 52rem);
+  min-height: 23rem;
+  background: #e5eadd;
+}
+.pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50% 50% 50% 0;
+  transform: rotate(-45deg);
+  width: 30px;
+  height: 30px;
+  background: #5d7f3a;
+  border: 2px solid #fff;
+  box-shadow: 0 2px 4px #18301c66;
+}
+.pin.planned {
+  background: #687480;
+}
+.pin.damaged {
+  background: #b36d16;
+}
+.pin span {
+  transform: rotate(45deg);
+  font-size: 15px;
+  line-height: 1;
+  color: #fff;
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 0.55rem auto;
+  font-size: 0.9rem;
+}
+.legend ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  list-style: none;
+  padding: 0;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.wake {
+  position: fixed;
+  bottom: 1rem;
+  right: 1rem;
+  background: var(--forest);
+  color: white;
+  padding: 0.7rem 1rem;
+  z-index: 1200;
+  border-radius: 0.35rem;
+}
+.wake:empty {
+  display: none;
+}
+@media (max-width: 560px) {
+  .mast {
+    align-items: flex-start;
+  }
+  .mast nav {
+    gap: 0.6rem;
+  }
+  .mast nav a {
+    font-size: 0.82rem;
+  }
+  .map-canvas {
+    height: 72svh;
+  }
+  .hero .frame {
+    padding-bottom: 2.5rem;
+  }
+}

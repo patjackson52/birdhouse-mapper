@@ -1,0 +1,237 @@
+import { timingSafeEqual } from "node:crypto";
+import { neon } from "@neondatabase/serverless";
+import { relay } from "../../pages/site/_worker.js";
+import { assets } from "../dist/manifest.mts";
+import { claimWarm, currentSnapshot, fence } from "./state.mts";
+import { opaque, uuid } from "./snapshot.mts";
+import { readWebp } from "./media.mts";
+import { render } from "./render.mts";
+
+const headers = {
+  "cache-control": "private, no-store",
+  "cdn-cache-control": "no-store",
+  "cloudflare-cdn-cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "same-origin",
+};
+function result(
+  status: number,
+  body: BodyInit | null = null,
+  extra: HeadersInit = {},
+) {
+  return new Response(body, { status, headers: { ...headers, ...extra } });
+}
+function privateRequest(r: Request) {
+  return (
+    !["GET", "HEAD"].includes(r.method) ||
+    [
+      "cookie",
+      "authorization",
+      "next-action",
+      "rsc",
+      "next-router-prefetch",
+      "next-router-state-tree",
+      "next-router-segment-prefetch",
+      "next-url",
+      "purpose",
+      "sec-purpose",
+      "x-middleware-prefetch",
+    ].some((key) => r.headers.has(key)) ||
+    (r.headers.get("accept") ?? "").toLowerCase().includes("text/x-component")
+  );
+}
+async function isEmpty(request: Request) {
+  if (!request.body) return true;
+  const length = request.headers.get("content-length");
+  if (length !== null && length !== "0") return false;
+  const reader = request.body.getReader();
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) return true;
+      if (chunk.value.byteLength) {
+        await reader.cancel();
+        return false;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+async function authorized(req: Request, secret: string) {
+  if (!secret || secret.length < 32) return false;
+  const supplied = req.headers.get("authorization") ?? "";
+  const bytes = new TextEncoder();
+  const [expected, actual] = await Promise.all(
+    ["Bearer " + secret, supplied].map((v) =>
+      crypto.subtle.digest("SHA-256", bytes.encode(v)),
+    ),
+  );
+  return timingSafeEqual(new Uint8Array(expected), new Uint8Array(actual));
+}
+function next(request: Request, env: Env) {
+  return relay(
+    request,
+    {
+      PUBLIC_HOSTS: env.PUBLIC_HOST,
+      CLOUD_RUN_ORIGIN: env.CLOUD_RUN_ORIGIN,
+      PAGES_ORIGIN_SECRET: env.PAGES_ORIGIN_SECRET,
+    },
+    (url, init) => fetch(url, { ...init, signal: request.signal }),
+  );
+}
+async function source(env: Env) {
+  const sql = neon(env.EDGE_DATABASE_URL, {
+    fetchOptions: { signal: AbortSignal.timeout(10000), cache: "no-store" },
+  });
+  const rows = await sql`SELECT edge.public_snapshot() AS snapshot`;
+  if (rows.length !== 1 || !Object.hasOwn(rows[0], "snapshot"))
+    throw new Error("Projection missing");
+  return rows[0].snapshot;
+}
+const current = (env: Env) => currentSnapshot(env.DB, () => source(env));
+
+export async function dispatch(
+  req: Request,
+  env: Env,
+  ctx: ExecutionContext,
+): Promise<Response> {
+  const url = new URL(req.url),
+    path = url.pathname;
+  if (url.protocol !== "https:" || url.host !== env.PUBLIC_HOST)
+    return result(404);
+  if (path === "/_edge/fence") {
+    if (
+      req.method !== "POST" ||
+      url.search ||
+      !(await authorized(req, env.EDGE_FENCE_SECRET)) ||
+      !(await isEmpty(req))
+    )
+      return result(404);
+    const action = req.headers.get("x-fence-action"),
+      nonce = req.headers.get("x-fence-nonce") ?? "";
+    if (!uuid.test(nonce) || (action !== "begin" && action !== "end"))
+      return result(400);
+    await fence(env.DB, nonce, action);
+    return result(204);
+  }
+  if (path.startsWith("/_edge/media/")) {
+    const id = path.slice("/_edge/media/".length);
+    if (
+      req.method !== "POST" ||
+      url.search ||
+      !opaque.test(id) ||
+      !(await authorized(req, env.EDGE_FENCE_SECRET))
+    )
+      return result(404);
+    const data = await current(env);
+    if (!data?.media.some((m) => m.id === id && m.contentType === "image/webp"))
+      return result(404);
+    const bytes = await readWebp(req);
+    if (!bytes) return result(400);
+    await env.MEDIA.put("edge-projected/" + id, bytes, {
+      httpMetadata: { contentType: "image/webp" },
+      onlyIf: { etagDoesNotMatch: "*" },
+    });
+    return result(204);
+  }
+  if (path === "/_edge/warm") {
+    if (
+      req.method !== "POST" ||
+      url.search ||
+      req.headers.get("origin") !== url.origin ||
+      req.headers.has("authorization") ||
+      req.headers.has("cookie") ||
+      !(await isEmpty(req))
+    )
+      return result(404);
+    if (await claimWarm(env.DB))
+      ctx.waitUntil(
+        next(
+          new Request(url.origin + "/api/public-readiness", {
+            signal: AbortSignal.timeout(45000),
+          }),
+          env,
+        )
+          .then((response) => response.body?.cancel())
+          .catch(() => {}),
+      );
+    return result(204);
+  }
+  if (path === "/api/public-readiness") return result(404);
+  if (path.startsWith("/_edge/static/")) {
+    if (
+      url.search ||
+      !["GET", "HEAD"].includes(req.method) ||
+      !(Object.values(assets) as string[]).includes(path)
+    )
+      return result(404);
+    const asset = await env.ASSETS.fetch(
+      new Request(url.href, { method: req.method }),
+    );
+    if (!asset.ok) return result(404);
+    const response = new Response(asset.body, asset);
+    response.headers.set(
+      "cache-control",
+      "public, max-age=31536000, immutable",
+    );
+    response.headers.set("x-content-type-options", "nosniff");
+    return response;
+  }
+  if (path.startsWith("/_edge/asset/")) {
+    const id = path.slice("/_edge/asset/".length);
+    if (!opaque.test(id) || url.search || privateRequest(req))
+      return result(404);
+    const lookup = async () =>
+      (await current(env))?.media.find((m) => m.id === id);
+    if (!(await lookup())) return result(404);
+    const key = "edge-projected/" + id;
+    const file = req.method === "HEAD" ? null : await env.MEDIA.get(key);
+    const asset = req.method === "HEAD" ? await env.MEDIA.head(key) : file;
+    if (!asset || asset.size > 1048576) return result(404);
+    const approved = await lookup();
+    if (!approved || asset.httpMetadata?.contentType !== approved.contentType)
+      return result(404);
+    return result(200, file?.body ?? null, {
+      "content-type": approved.contentType,
+      "content-length": String(asset.size),
+      "cross-origin-resource-policy": "same-origin",
+    });
+  }
+  if (path.startsWith("/_edge/")) return result(404);
+  if (
+    req.method === "GET" &&
+    (path === "/" || path === "/map") &&
+    url.searchParams.get("full") === "1"
+  ) {
+    // The legacy root forwards every non-preview query to /map. Remove just
+    // the display mode parameter when requesting a full published home page.
+    if (path === "/") url.searchParams.delete("full");
+    const response = await next(new Request(url.href, req), env);
+    response.headers.append(
+      "set-cookie",
+      "fm_full_app=1; Max-Age=1800; Path=/; Secure; HttpOnly; SameSite=Lax",
+    );
+    return response;
+  }
+  if (url.search || privateRequest(req) || (path !== "/" && path !== "/map"))
+    return next(req, env);
+  const data = await current(env);
+  if (!data) return result(404);
+  const isMap = path === "/map" || !data.landing.published;
+  if (isMap && !data.property.mapAllowed) return result(404);
+  return result(200, req.method === "HEAD" ? null : render(data, isMap), {
+    "content-type": "text/html; charset=utf-8",
+    "content-security-policy":
+      "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  });
+}
+export default {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext) {
+    try {
+      return await dispatch(req, env, ctx);
+    } catch {
+      return result(503, "Published content is temporarily unavailable.");
+    }
+  },
+} satisfies ExportedHandler<Env>;

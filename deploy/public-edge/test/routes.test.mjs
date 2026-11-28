@@ -1,0 +1,190 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { dispatch } from "../src/index.mts";
+import { render } from "../src/render.mts";
+import { project } from "../src/snapshot.mts";
+import { readWebp } from "../src/media.mts";
+import { database, input, id, mediaId } from "./fixtures.mjs";
+const origin = "https://local.invalid";
+const env = () => ({
+  DB: database(),
+  PUBLIC_HOST: "local.invalid",
+  CLOUD_RUN_ORIGIN: "https://fixture.run.app",
+  PAGES_ORIGIN_SECRET: "P".repeat(40),
+  EDGE_FENCE_SECRET: "F".repeat(40),
+});
+const req = (path, options) => new Request(origin + path, options);
+const context = { waitUntil() {} };
+test("HTML and inline map JSON only include the closed, escaped projection", async () => {
+  const e = env(),
+    s = input();
+  s.property.puck_root_draft = "not-for-clients";
+  s.markers[0].private_note = "not-for-clients";
+  s.markers[0].name = "</script><script>alert(1)</script>";
+  s.landing.title = "<test>";
+  s.landing.components = [
+    {
+      type: "ButtonGroup",
+      buttons: [
+        { label: "bad", href: "javascript:thing()" },
+        { label: "Map", href: "/map" },
+      ],
+    },
+  ];
+  e.DB.seed(s);
+  for (const path of ["/", "/map"]) {
+    const res = await dispatch(req(path), e, context),
+      html = await res.text();
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get("cache-control"), /no-store/);
+    assert.doesNotMatch(html, /not-for-clients|javascript:thing|<script>alert/);
+  }
+  const map = await (await dispatch(req("/map"), e, context)).text();
+  assert.match(map, /\\u003c\/script/);
+  assert.equal(
+    (await dispatch(req("/map", { method: "HEAD" }), e, context)).body,
+    null,
+  );
+  assert.throws(() =>
+    project({ ...s, markers: [{ ...s.markers[0], status: "removed" }] }),
+  );
+});
+test("private, queried, non-document and RSC routes keep exact Next path, redirect and session cookies", async (t) => {
+  const e = env();
+  let seen;
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    seen = { url, opts };
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location: "https://fixture.run.app/login",
+        "set-cookie": "fixture=1",
+      },
+    });
+  });
+  for (const [path, options] of [
+    ["/?item=" + id, {}],
+    ["/map?full=1&item=" + id, {}],
+    ["/", { headers: { cookie: "setup_done=1" } }],
+    ["/map", { headers: { rsc: "1" } }],
+    ["/map", { headers: { authorization: "Bearer fixture" } }],
+    ["/", { method: "POST", headers: { "next-action": "fixture" } }],
+    ["/go/fixture", {}],
+    ["/p/fixture", {}],
+    ["/?preview=true", {}],
+  ]) {
+    const res = await dispatch(req(path, options), e, context);
+    assert.equal(seen.url, "https://fixture.run.app" + path);
+    assert.equal(seen.opts.redirect, "manual");
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.get("location"), origin + "/login");
+    assert.ok(res.headers.getSetCookie().includes("fixture=1"));
+    if (path.includes("full=1"))
+      assert.ok(
+        res.headers.getSetCookie().some((v) => v.startsWith("fm_full_app=1;")),
+      );
+    assert.match(res.headers.get("cache-control"), /no-store/);
+  }
+});
+test("metadata and scoped imagery are never served past a fence opened during object lookup", async () => {
+  const e = env(),
+    s = input();
+  s.media = [{ id: mediaId, contentType: "image/webp" }];
+  s.landing.heroMediaId = mediaId;
+  e.DB.seed(s);
+  const { fence } = await import("../src/state.mts");
+  e.MEDIA = {
+    async get() {
+      await fence(e.DB, id, "begin");
+      return {
+        size: 2,
+        httpMetadata: { contentType: "image/webp" },
+        body: new Uint8Array([1, 2]),
+      };
+    },
+  };
+  await assert.rejects(dispatch(req("/_edge/asset/" + mediaId), e, context));
+});
+test("declared image, missing asset and projected hero timing select actual visual", async () => {
+  const e = env(),
+    s = input();
+  s.media = [{ id: mediaId, contentType: "image/webp" }];
+  s.landing.heroMediaId = mediaId;
+  e.DB.seed(s);
+  e.MEDIA = {
+    async get() {
+      return null;
+    },
+  };
+  assert.equal(
+    (await dispatch(req("/_edge/asset/" + mediaId), e, context)).status,
+    404,
+  );
+  const html = render(project(s), false);
+  assert.match(html, /<img[^>]+data-perf-visual/);
+  assert.doesNotMatch(html, /<section[^>]+data-perf-visual/);
+  assert.equal(
+    (await dispatch(req("/_edge/asset/" + "cd".repeat(32)), e, context)).status,
+    404,
+  );
+});
+test("fence is only accessible with correct secret, nonce, method and no body", async () => {
+  const e = env(),
+    headers = { "x-fence-action": "begin", "x-fence-nonce": id };
+  assert.equal(
+    (
+      await dispatch(
+        req("/_edge/fence", { method: "POST", headers }),
+        e,
+        context,
+      )
+    ).status,
+    404,
+  );
+  headers.authorization = "Bearer " + e.EDGE_FENCE_SECRET;
+  assert.equal(
+    (
+      await dispatch(
+        req("/_edge/fence", { method: "POST", headers }),
+        e,
+        context,
+      )
+    ).status,
+    204,
+  );
+  assert.equal(
+    e.DB.db.prepare("SELECT count(*) AS n FROM pending_writes").get().n,
+    1,
+  );
+});
+test("media ingestion rejects metadata and overlong binary before writing", async () => {
+  const bmp = Buffer.alloc(24);
+  bmp.write("RIFF");
+  bmp.writeUInt32LE(16, 4);
+  bmp.write("WEBP", 8);
+  bmp.write("EXIF", 12);
+  bmp.writeUInt32LE(4, 16);
+  const r = (bytes) =>
+    new Request(origin, {
+      method: "POST",
+      headers: { "content-type": "image/webp" },
+      body: bytes,
+    });
+  assert.equal(await readWebp(r(bmp)), null);
+  assert.equal(await readWebp(r(Buffer.alloc(1048577))), null);
+});
+
+test("unpublished landing falls back to permitted map, revoked map never renders coordinates", async () => {
+  const e = env(),
+    s = input();
+  s.landing.published = false;
+  e.DB.seed(s);
+  assert.match(
+    await (await dispatch(req("/"), e, context)).text(),
+    /id="public-map"/,
+  );
+  s.property.mapAllowed = false;
+  e.DB.seed(s);
+  assert.equal((await dispatch(req("/map"), e, context)).status, 404);
+  assert.equal((await dispatch(req("/"), e, context)).status, 404);
+});

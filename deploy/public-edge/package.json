@@ -1,0 +1,26 @@
+{
+  "name": "fairbanks-public-edge",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --experimental-strip-types --test test/*.test.mjs",
+    "type-check": "tsc -p tsconfig.json && tsc -p tsconfig.client.json",
+    "pretest": "npm run build",
+    "test:runtime": "wrangler deploy --dry-run --outdir dist/worker && node --experimental-strip-types test/local-runtime.mjs"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "1.2.2",
+    "leaflet": "1.9.4"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261128.1",
+    "@types/leaflet": "1.9.23",
+    "@types/node": "22.20.7",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261127.0-beta",
+    "playwright": "1.58.2",
+    "typescript": "5.9.3",
+    "wrangler": "4.169.0"
+  }
+}
