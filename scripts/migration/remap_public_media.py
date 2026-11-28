@@ -34,6 +34,14 @@ def main():
     db = connection(os.environ["FAIRBANKS_NEON_URL"], False)
     if query(db, "SELECT current_database();") != "fairbanks_staging":
         raise ValueError("Unexpected target database.")
+    if args.from_staging:
+        # The original imported migration DB has no experimental binding.
+        # Reject that otherwise similarly named database before any UPDATE.
+        if query(db, "SELECT to_regclass('edge.site') IS NOT NULL;") != 't' or query(db,
+            "SELECT count(*) FROM edge.site WHERE singleton AND "
+            "host='fairbanks-eagle-performance.patjackson52.workers.dev' "
+            "AND source_domain='www.fairbankseagle.org';") != '1':
+            raise ValueError("Expected the explicitly bound performance clone.")
     columns = query(db, """SELECT table_name,column_name,udt_name FROM information_schema.columns
         WHERE table_schema='public' AND udt_name IN ('text','varchar','json','jsonb','_text','_varchar','_json','_jsonb')
         AND EXISTS (SELECT FROM information_schema.tables t WHERE t.table_schema='public'

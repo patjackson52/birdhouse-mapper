@@ -156,6 +156,38 @@ SET search_path=pg_catalog AS $$
    THEN href ELSE '' END FROM link
 $$;
 
+-- Puck Hero titles are optional. Match the first rendered heading, including
+-- supported nested rich-text blocks, rather than manufacturing a blank H1.
+CREATE OR REPLACE FUNCTION edge.published_headline(nodes jsonb) RETURNS text
+LANGUAGE plpgsql IMMUTABLE SET search_path=pg_catalog,edge,pg_temp AS $$
+DECLARE node jsonb; props jsonb; candidate text; i integer;
+BEGIN
+ IF jsonb_typeof(nodes)<>'array' THEN RETURN NULL; END IF;
+ FOR node IN SELECT value FROM jsonb_array_elements(nodes) LIMIT 50 LOOP
+   props=node->'props'; candidate=NULL;
+   CASE node->>'type'
+   WHEN 'Hero' THEN candidate=props->>'title';
+   WHEN 'RichText' THEN
+     candidate=substring(props->>'content' from '(?i)<h1[^>]*>(.*?)</h1>');
+     IF candidate IS NULL THEN
+       candidate=substring(props->>'content' from '(?n)^ {0,3}# +([^\r\n]+)');
+       candidate=regexp_replace(candidate,'\[(.*?)\]\([^)]*\)','\1','g');
+       candidate=regexp_replace(candidate,'[*_`~]','','g');
+       candidate=regexp_replace(candidate,'[[:blank:]]+#+[[:blank:]]*$','');
+     END IF;
+   WHEN 'Section' THEN candidate=edge.published_headline(props->'content');
+   WHEN 'Columns' THEN FOR i IN 0..least(coalesce((props->>'columnCount')::int,2),4)-1 LOOP
+     candidate=edge.published_headline(props->('column-'||i));
+     EXIT WHEN nullif(btrim(candidate),'') IS NOT NULL;
+   END LOOP;
+   ELSE NULL;
+   END CASE;
+   candidate=nullif(btrim(regexp_replace(candidate,'<[^>]*>',' ','g')),'');
+   IF candidate IS NOT NULL THEN RETURN left(candidate,500); END IF;
+ END LOOP;
+ RETURN NULL;
+END $$;
+
 CREATE OR REPLACE FUNCTION edge.eligible_media()
 RETURNS TABLE(id text,bucket text,path text,source_type text) LANGUAGE sql STABLE
 SET search_path=pg_catalog,edge,public,extensions,pg_temp AS $$
@@ -277,7 +309,8 @@ SET search_path=pg_catalog,edge,public,extensions,pg_temp AS $$
      'lat',CASE WHEN s.map_allowed THEN s.map_default_lat ELSE 0 END,
      'lng',CASE WHEN s.map_allowed THEN s.map_default_lng ELSE 0 END,
      'zoom',CASE WHEN s.map_allowed THEN s.map_default_zoom ELSE 2 END,'mapAllowed',s.map_allowed),
-   'landing',jsonb_build_object('published',coalesce(jsonb_typeof(s.puck_pages->'/')='object',false),'title',coalesce((SELECT props->>'title' FROM hero),s.name),
+   'landing',jsonb_build_object('published',coalesce(jsonb_typeof(s.puck_pages->'/')='object',false),
+     'title',coalesce(edge.published_headline(s.puck_pages->'/'->'content'),s.name),
      'subtitle',coalesce((SELECT props->>'subtitle' FROM hero),s.description),
      'brand',s.org_name,'heroMediaId',(SELECT edge.media_id(props->>'backgroundImageUrl') FROM hero),
      'announcement',(SELECT left(regexp_replace(node->'props'->>'text','<[^>]*>',' ','g'),2000)
@@ -322,6 +355,7 @@ $$;
 ALTER FUNCTION edge.storage_reference(text) OWNER TO edge_publisher;
 ALTER FUNCTION edge.media_urls(jsonb) OWNER TO edge_publisher;
 ALTER FUNCTION edge.safe_href(jsonb) OWNER TO edge_publisher;
+ALTER FUNCTION edge.published_headline(jsonb) OWNER TO edge_publisher;
 ALTER FUNCTION edge.eligible_media() OWNER TO edge_publisher;
 ALTER FUNCTION edge.media_id(text) OWNER TO edge_publisher;
 ALTER FUNCTION edge.components(jsonb) OWNER TO edge_publisher;
