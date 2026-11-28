@@ -1,3 +1,24 @@
+# Update-cache branch deployment
+
+This worktree now targets only `fairbanks-cache-20261128` and the separate `fairbanks-eagle-update-cache` Worker/`fairbanks-cache` Node services. The retained deployment below is historical context. See [the current progress and acceptance report](../../memory/procedures/fairbanks-update-driven-cache.md) and [ADR0015](../../docs/adr/0015-update-driven-public-publication-with-durable-property-versions.md).
+
+Initial bootstrap is performed before activating `update_publication.sql`. Rotate login roles through Neon's managed role API; the installer never embeds a password in SQL. Apply the existing closed projection/site/offline scope first, provision new resources/credentials with no old-resource substitutions, then deploy the durable Worker and activate the transactional guard/outbox on the independently verified new branch. An authenticated `POST /_edge/publish` creates a durable initial job; reads never initialize publication. Wait for its receipt/current pointer before browser verification.
+
+After activation, every SQL/import/admin writer must use `scripts/migration/publication_write.py`. Supply0600 operator/credential/SQL or command-array files on the mounted encrypted volume. The wrapper independently resolves the new Neon branch and endpoint, acknowledges a durable intent, renews only while its single command runs, never retries the business command, and waits separately for public publication. Existing table writers are captured by final AFTER ROW triggers. Unwrapped public-affecting DML and TRUNCATE reject. Do not disable triggers or introduce unregistered privileged writers. The installer also refuses live `--apply` before changing anything unless its nonce is acknowledged through that wrapper.
+
+```sh
+python3 scripts/migration/publication_write.py \
+  --operator /Volumes/FairbanksMigration/update-cache/operator.json \
+  --credentials /Volumes/FairbanksMigration/update-cache/credentials.json \
+  --sql-file /Volumes/FairbanksMigration/update-cache/operator-change.sql
+```
+
+`--command-json` instead accepts an encrypted JSON argument array for an existing import/administrative command (no shell evaluation). Source credentials remain inherited process environment/private files. All child output and failure diagnostics stay encrypted. A nonzero command or delayed-publication result is explicit; reconcile its saved opaque ticket without replaying the business write. Never run the destructive E2E development bootstrap against imported data.
+
+The Worker config defaults `PUBLICATION_TESTS_ENABLED=false`. Temporary authenticated single-use failure injection and exact local-cache eviction controls are allowed only during isolated hosted tests and must be disabled again before acceptance. They cannot publish arbitrary supplied data or perform business writes. The final configuration removes the now-unused baseline D1 binding/resource. Keep both completed staging environments, DNS and Supabase Pro intact.
+
+---
+
 # Isolated publication configuration
 
 Use this directory only with the dedicated performance branch and experimental services. The original migration checkout and deployed services remain separate. The complete Next application remains a Node deployment; this is not a static export.

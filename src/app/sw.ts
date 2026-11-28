@@ -17,7 +17,7 @@ const experiment = isExperimentalOrigin(experimentalOrigin);
 
 function codeAsset(url: URL) {
   if (url.origin !== experimentalOrigin || url.search) return false;
-  return /^\/_edge\/static\/(?:map|intent|offline)-[A-Z0-9]{8}\.js$/.test(url.pathname) ||
+  return /^\/_edge\/static\/(?:map|intent|offline|live)-[A-Z0-9]{8}\.js$/.test(url.pathname) ||
     /^\/_edge\/static\/(?:site|workspace)-[A-Z0-9]{8}\.css$/.test(url.pathname) ||
     /^\/_next\/static\/css\/[a-f0-9]{16,64}\.css$/.test(url.pathname) ||
     /^\/_next\/static\/chunks\/(?:(?:[a-z0-9_@.()~-]|%5[bBdD])+\/)*(?:[a-z0-9_-]+-)?[a-f0-9]{16,64}\.js$/i.test(url.pathname);
@@ -59,6 +59,28 @@ function cacheableCode(request: Request, response: Response) {
 const shellEndpoint = experimentalOrigin + '/_edge/offline/shell';
 const shellCache = 'experiment-offline-workspace-v1';
 const codeCache = 'experiment-immutable-code';
+const publicCache = 'fairbanks-public-prepared-v1';
+function publicLocation(url:URL){
+  return ['/', '/map'].includes(url.pathname) && (!url.search || url.pathname==='/map' &&
+    Array.from(url.searchParams).length===1 && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(url.searchParams.get('item')??''));
+}
+const updateCache = experimentalOrigin === 'https://fairbanks-eagle-update-cache.patjackson52.workers.dev';
+function publicDocument(request: Request, response: Response) {
+  const u=new URL(request.url);
+  return updateCache && request.method==='GET' && publicLocation(u) && u.origin===experimentalOrigin && response.status===200 && !response.redirected &&
+    response.headers.get('x-public-prepared')==='1' && /^[1-9][0-9]{0,17}$/.test(response.headers.get('x-public-revision')??'') &&
+    response.headers.get('content-type')?.startsWith('text/html') && !response.headers.has('set-cookie');
+}
+async function savedPublic(request: Request) {
+  const u=new URL(request.url);
+  if(!updateCache || request.method!=='GET' || request.mode!=='navigate' || u.origin!==experimentalOrigin || !publicLocation(u))return;
+  const response=await (await caches.open(publicCache)).match(u.origin+u.pathname);
+  if(response && publicDocument(request,response)) {
+    const html=(await response.text()).replace('<html lang="en">','<html lang="en" data-public-state="stale">')
+      .replace('<div id="public-status" role="status"></div>','<div id="public-status" role="status" data-state="stale">Offline — showing last-known public data. Reconnect to check for updates.</div>');
+    return new Response(html,{status:200,headers:response.headers});
+  }
+}
 
 function shellAssets(headers: Headers) {
   const script = headers.get('x-offline-script') ?? '';
@@ -152,6 +174,10 @@ if (experiment) {
         const cache = await caches.open(name);
         for (const request of await cache.keys()) {
           const url = new URL(request.url);
+          if (name === publicCache && updateCache) {
+            const response=await cache.match(request);
+            if(response && publicDocument(request,response))continue;
+          }
           if (name === shellCache && request.url === shellEndpoint) {
             const meta = await cache.match(request);
             if (storedAssets(meta)) continue;
@@ -165,6 +191,7 @@ if (experiment) {
         }
       }
       await refreshWorkspace();
+      if(updateCache) for(const client of await self.clients.matchAll({type:"window"})) client.postMessage({type:"PUBLIC_PROTOCOL_AVAILABLE"});
     })());
   });
 }
@@ -183,11 +210,18 @@ const serwist = new Serwist({
     { matcher: ({url}) => experiment && url.origin === experimentalOrigin &&
       /^\/public\/(?:map|site)\/current\.json$/.test(url.pathname),
       handler: new NetworkOnly({fetchOptions: {cache: 'no-store', credentials: 'omit', redirect: 'error'}}) },
+    // A body hash names immutable, explicitly public bytes. Browser HTTP
+    // caching is safe here; only the separate pointer establishes authority.
+    { matcher: ({url}) => updateCache && url.origin===experimentalOrigin &&
+      /^\/public\/map\/body\/[a-f0-9]{64}\.json$/.test(url.pathname),
+      handler: new NetworkOnly({fetchOptions:{credentials:'omit',redirect:'error'}}) },
     // Serwist Cache Storage can retain a response even when its HTTP policy is
     // no-store. These reads have to pass the current edge fence/auth checks.
     { matcher: ({ url, request }) => requiresNetwork(url, request), handler: new NetworkOnly({ fetchOptions: { cache: 'no-store' }, plugins: experiment ? [{
-      handlerDidError: ({request}) => savedWorkspace(request),
+      handlerDidError: async ({request}) => (await savedPublic(request)) ?? (await savedWorkspace(request)),
       handlerDidRespond: async ({request, response}) => {
+        if(response && publicDocument(request,response))
+          await (await caches.open(publicCache)).put(new URL(request.url).origin+new URL(request.url).pathname,response.clone());
         // A successful private grant fetch is a real connected full-app visit.
         if (response?.status === 200 && request.url === experimentalOrigin + '/api/offline-capability')
           await refreshWorkspace();

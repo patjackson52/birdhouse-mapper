@@ -52,7 +52,10 @@ export function makeGatewayConfig(env) {
 export function needsPublicationFence(url, method) {
   // This audited RPC changes scan_count and redirect_scans only. Fencing an
   // actual QR visit would close the landing while its analytics service wakes.
+  if (/^\/rest\/v1\/rpc\/(?:check_permission|get_author_cards|is_anon_update|offline_field_scope|offline_field_properties|user_active_org_ids|user_org_admin_org_ids|is_platform_admin)$/.test(url)) return false;
   if (method === 'POST' && url === '/rest/v1/rpc/log_scan') return false;
+  if (/^\/storage\/v1\/object\/(?:public\/|sign\/)?vault-private(?:\/|\?|$)/.test(url)) return false;
+  if (method==='DELETE' && /^\/auth\/v1\/admin\/users(?:\/|$)/.test(url)) return true;
   return /^\/(rest|storage)\/v1(?:\/|$)/.test(url) && (
     !['GET','HEAD','OPTIONS'].includes(method) || /^\/rest\/v1\/rpc\//.test(url));
 }
@@ -63,13 +66,6 @@ async function fenceWrite(config, nonce, action) {
       'x-fence-action':action,'x-fence-nonce':nonce},
     signal:AbortSignal.timeout(10000)});
   if (response.status !== 204) throw Error('Publication fence unavailable');
-}
-
-async function encodePublishedMedia(config) {
-  await fetch(config.publisher.origin + '/api/public-media',{method:'POST',redirect:'error',
-    headers:{'x-forwarded-host':new URL(config.site).host,'x-forwarded-proto':'https',
-      'x-fieldmapper-origin-secret':config.publisher.secret,
-      'x-public-publisher':config.fence.secret},signal:AbortSignal.timeout(90000)});
 }
 
 export function routeRequest(req, config) {
@@ -119,7 +115,7 @@ export function createGateway(config) {
       'access-control-allow-origin':req.headers.origin,
       'access-control-allow-headers':allowedHeaders.join(', '),
       'access-control-allow-methods':methods,
-      'access-control-expose-headers':'content-range, range, content-location, location, preference-applied, etag, upload-offset, tus-resumable',
+      'access-control-expose-headers':'content-range, range, content-location, location, preference-applied, etag, upload-offset, tus-resumable, x-publication-state, x-publication-ticket',
       'access-control-allow-credentials':'true'
     });
     if (route.status) {
@@ -127,41 +123,41 @@ export function createGateway(config) {
       return;
     }
     let nonce;
+    let renewal;
     if (config.fence && needsPublicationFence(req.url,req.method)) {
       nonce=randomUUID();
       try { await fenceWrite(config,nonce,'begin'); }
       catch { res.writeHead(503,cors).end('Publication temporarily unavailable'); return; }
+      // Renew only during an actual upstream request, including long uploads.
+      renewal=setInterval(()=>{void fenceWrite(config,nonce,'renew').catch(()=>{});},45000);
+      renewal.unref();
     }
     const upstream = http.request({hostname:'127.0.0.1', port:route.port, method:req.method, path:route.path, headers:route.headers}, incoming => {
       const headers = {...incoming.headers};
       const hop = (headers.connection || '').split(',').map(k => k.trim().toLowerCase());
       for (const name of [...Object.keys(headers).filter(k => k.startsWith('access-control-')),
         ...hop, 'connection','keep-alive','transfer-encoding','upgrade','trailer']) delete headers[name];
+      if(nonce){headers['x-publication-state']='queued';headers['x-publication-ticket']=nonce;}
       res.writeHead(incoming.statusCode, {...headers, ...cors});
       incoming.on('error', () => res.destroy());
       // Keep the fence pending for the complete upstream operation. Uncertain
       // completion deliberately stays closed and needs operator reconciliation.
       incoming.pipe(res,{end:false});
       incoming.on('end',async () => {
-        let settled=!nonce;
-        if (nonce) {
-          try { await fenceWrite(config,nonce,'end'); settled=true; }
-          catch { /* A failed settlement must not reopen public reads. */ }
-        }
-        if (settled && config.publisher && nonce && incoming.statusCode < 300 &&
-            /^\/(?:rest\/v1\/(?:properties|orgs|vault_items|vault_item_property_exclusions)(?:\?|\/|$)|storage\/v1\/object\/)/.test(req.url)) {
-          try { await encodePublishedMedia(config); }
-          catch { /* New images use the safe graphic until explicitly retried. */ }
-        }
+        clearInterval(renewal);
+        if(nonce){try {await fenceWrite(config,nonce,'end');} catch {/* durable lease/alarm recovers */}}
+        // The canonical response ends after durable job acknowledgement; media
+        // conversion/publication is owned by the durable publisher, not this hop.
         res.end();
       });
     });
     upstream.on('error', () => {
+      clearInterval(renewal);
       if (res.headersSent) res.destroy();
       else res.writeHead(502,cors).end('Service unavailable');
     });
     req.on('error', () => upstream.destroy());
-    res.on('close', () => { if (!res.writableEnded) upstream.destroy(); });
+    res.on('close', () => { if (!res.writableEnded) {clearInterval(renewal);upstream.destroy();} });
     req.pipe(upstream);
   });
 }

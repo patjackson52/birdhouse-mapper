@@ -64,7 +64,7 @@ async function install(origin = host) {
   });
   await import("../sw");
   const config = state.config!;
-  const rule = config.runtimeCaching[1];
+  const rule = config.runtimeCaching[2];
   return {
     config,
     rule,

@@ -4,7 +4,7 @@ import { OFFLINE_PROPERTY_COLUMNS } from '@/lib/offline/types';
 import { Suspense, useEffect, useState, useRef } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
 import type {
   Item,
   ItemWithDetails,
@@ -35,6 +35,7 @@ import { clipLayerToBoundary, filterItemsByBoundary } from "@/lib/geo/spatial";
 import type { GeoLayerSummary, GeoLayerProperty } from "@/lib/geo/types";
 import type { FeatureCollection } from "geojson";
 import type { SheetState } from "@/components/ui/MultiSnapBottomSheet";
+import { watchPublicProperty } from '@/lib/offline/publication-watch';
 import { mark } from '@/lib/perf/marks';
 
 function runWhenIdle(fn: () => void, timeoutMs = 2000): void {
@@ -81,6 +82,8 @@ function HomeMapViewContent() {
   const { permissions } = usePermissions();
   const [loading, setLoading] = useState(true);
   const searchParams = useSearchParams();
+  const router=useRouter();
+  const [geometryRevision,setGeometryRevision]=useState(0);
   const deepLinkedRef = useRef(false);
   const config = useConfig();
   const { controls: mapControls } = config.mapDisplayConfig;
@@ -97,6 +100,31 @@ function HomeMapViewContent() {
   const [boundaryGeoJSON, setBoundaryGeoJSON] = useState<FeatureCollection | null>(null);
 
   mark('ttrc:hydrate-start');
+
+  useEffect(()=>{
+    if(!propertyId)return;
+    let disposed=false,running=false,queued=false;
+    async function revalidate(){
+      if(running){queued=true;return;}running=true;
+      try{do{
+        queued=false;const property=await offlineStore.db.properties.get(propertyId!);
+        if(!property||disposed)return;
+        await offlineStore.syncProperty(property.id,property.org_id);
+        if(disposed)return;
+        const [freshItems,freshTypes,freshFields]=await Promise.all([
+          offlineStore.getItems(property.id),offlineStore.getItemTypes(property.org_id),offlineStore.getCustomFields(property.org_id)]);
+        if(disposed)return;
+        setItems(freshItems);setItemTypes(freshTypes);setCustomFields(freshFields);
+        setSelectedItem(current=>{if(!current)return null;const canonical=freshItems.find(item=>item.id===current.id);return canonical?{...current,...canonical}:null;});
+      }while(queued&&!disposed);}finally{running=false;}
+    }
+    const stop=watchPublicProperty(propertyId,notice=>{
+      // Public versions only invalidate. Every private row still comes from
+      // the verified account's RLS sync, which retains pending local changes.
+      void revalidate();setGeometryRevision(value=>value+1);router.refresh();
+    });
+    return()=>{disposed=true;stop();};
+  },[propertyId,offlineStore.db]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Safety net: if loading work hangs (e.g. IDB versionchange upgrade blocked
   // by another connection — Dexie's db.open() can wait indefinitely with no
@@ -324,7 +352,7 @@ function HomeMapViewContent() {
         }
       }
     });
-  }, [propertyId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [propertyId, geometryRevision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-open detail panel when navigating with ?item=id
   useEffect(() => {

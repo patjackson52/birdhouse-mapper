@@ -50,8 +50,8 @@ export async function POST(request: Request) {
           typeof candidate.id !== 'string' || !/^[a-f0-9]{64}$/.test(candidate.id)) continue;
       const id = candidate.id;
       try {
-        const cached = await fetch(origin + '/_edge/asset/' + id,
-          { method:'HEAD',headers:{'user-agent':'Fairbanks-Publication/1.0'},cache:'no-store',signal:AbortSignal.timeout(10000) });
+        const cached = await fetch(origin + '/_edge/media/' + id,
+          { method:'HEAD',headers:{authorization:'Bearer '+secret,'user-agent':'Fairbanks-Publication/1.0'},cache:'no-store',signal:AbortSignal.timeout(10000) });
         if (cached.ok) { counts.skipped++; continue; }
         const mediaRows = await sql`SELECT edge.public_media(${id}) AS media`;
         const media: unknown = mediaRows[0]?.media;

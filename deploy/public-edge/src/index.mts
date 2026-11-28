@@ -1,19 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
-import { neon } from "@neondatabase/serverless";
 import { relay } from "../../pages/site/_worker.js";
 import { assets, navigationGate } from "../dist/manifest.mts";
-import {
-  claimWarm,
-  currentSnapshot,
-  currentPublication,
-  stillPublished,
-  fence,
-} from "./state.mts";
-import { opaque, uuid } from "./snapshot.mts";
+import { opaque, uuid, type Snapshot } from "./snapshot.mts";
 import { readWebp } from "./media.mts";
 import { logScan } from "./qr.mts";
 import { offlineShell } from "../offline/shell.mts";
-import { faviconSVG, render } from "./render.mts";
+import { faviconSVG, render, renderPending } from "./render.mts";
 
 const headers = {
   "cache-control": "private, no-store",
@@ -173,20 +165,7 @@ async function serveNextAsset(
   }
   return response;
 }
-function publisher(env: Env) {
-  return neon(env.EDGE_DATABASE_URL, {
-    fetchOptions: { signal: AbortSignal.timeout(10000), cache: "no-store" },
-  });
-}
-async function source(env: Env) {
-  const sql = publisher(env);
-  const rows = await sql`SELECT edge.public_snapshot() AS snapshot`;
-  if (rows.length !== 1 || !Object.hasOwn(rows[0], "snapshot"))
-    throw new Error("Projection missing");
-  return rows[0].snapshot;
-}
-const current = (env: Env) => currentSnapshot(env.DB, () => source(env));
-
+function directory(env: Env) { return env.DIRECTORY.get(env.DIRECTORY.idFromName(env.PUBLIC_HOST)); }
 export async function dispatch(
   req: Request,
   env: Env,
@@ -214,26 +193,59 @@ export async function dispatch(
       "cache-control": url.search ? "no-store" : "public, max-age=3600",
     });
   }
+  if(path === "/sw.js" && !url.search && ["GET","HEAD"].includes(req.method)) {
+    const asset=await env.ASSETS.fetch(new Request(url.origin+assets.sw,{method:req.method}));
+    return result(asset.status,asset.body,{"content-type":"text/javascript","service-worker-allowed":"/"});
+  }
+  if(path === "/public/site/document" && ["GET","HEAD"].includes(req.method) &&
+    (!url.search || url.search === "?map=1")) {
+    const view=await directory(env).view();if(!view)return result(404);
+    const isMap=url.search === "?map=1" || !(JSON.parse(view.snapshotJson) as Snapshot).landing.published;
+    if(isMap&&!(JSON.parse(view.snapshotJson) as Snapshot).property.mapAllowed)return result(404);
+    return result(200,req.method==="HEAD"?null:render((JSON.parse(view.snapshotJson) as Snapshot),isMap,{...view.pointer,binding:view.binding}),
+      {"content-type":"text/html; charset=utf-8","x-public-prepared":"1","x-public-revision":view.pointer.revision});
+  }
+  // Public protocol routes precede cookies/RSC/private routing. They never resume SQL.
+  if (path === "/public/map/current.json" || path === "/public/site/current.json") {
+    if (url.search || !["GET","HEAD"].includes(req.method)) return result(404);
+    const pointer=await directory(env).current();
+    if(!pointer)return result(404);
+    return result(200,req.method === "HEAD"?null:JSON.stringify(pointer),{"content-type":"application/json","cache-control":"no-store"});
+  }
+  if(path === "/public/site/events" || path === "/public/map/events") {
+    if(req.method!=="GET" || req.headers.get("upgrade")?.toLowerCase()!=="websocket" ||
+      (req.headers.has("origin")&&req.headers.get("origin")!==url.origin) ||
+      [...url.searchParams.keys()].some(k=>k!=="last"))return result(404);
+    const internal=new URL(path.includes("/map/")?"https://directory.invalid/property-socket":"https://directory.invalid/socket");
+    internal.search=url.search;
+    return directory(env).fetch(new Request(internal,req));
+  }
+  const bodyMatch=/^\/public\/map\/body\/([a-f0-9]{64})\.json$/.exec(path);
+  if(bodyMatch) {
+    if(url.search||!["GET","HEAD"].includes(req.method))return result(404);
+    const hash=bodyMatch[1];
+    // Authorization/withdrawal checks happen BEFORE cache.match, on every POP.
+    if(!(await directory(env).eligible(hash)))return result(410);
+    const key=new Request(url.href);const cache=typeof caches==="undefined"?undefined:caches.default;
+    let response=await cache?.match(key);let hit=!!response;
+    if(!response){const body=await directory(env).body(hash);if(!body)return result(410);
+      response=new Response(body.json,{headers:{"content-type":"application/json","cache-control":"public, max-age=31536000, immutable","etag":'"'+hash+'"',"x-content-type-options":"nosniff"}});
+      if(cache)ctx.waitUntil(cache.put(key,response.clone()));
+    }
+    if(!(await directory(env).eligible(hash)))return result(410);
+    const output=new Response(req.method==="HEAD"?null:response.body,response);
+    output.headers.set("x-public-body-cache",hit?"HIT":"MISS");
+    return output;
+  }
+  if(path.startsWith("/public/"))return result(404);
   const qr = /^\/go\/([a-z0-9][a-z0-9-]{0,159})$/.exec(path);
   if (qr && !url.search && !privateRequest(req)) {
-    const { snapshot, epoch } = await currentPublication(env.DB, () =>
-      source(env),
-    );
-    if (
-      !snapshot ||
-      (!snapshot.landing.published && !snapshot.property.mapAllowed)
-    )
-      return next(req, env);
-    const slug = qr[1];
-    const sql = publisher(env);
-    const rows = await sql`SELECT edge.public_redirect(${slug}) AS eligible`;
-    if (rows.length !== 1 || typeof rows[0].eligible !== "boolean")
-      throw new Error("Redirect authorization unavailable");
-    if (!rows[0].eligible) return next(req, env);
-    if (!(await stillPublished(env.DB, epoch))) return result(503);
-    if (req.method === "GET")
-      ctx.waitUntil(logScan(req, env, slug).catch(() => {}));
-    return result(302, null, { location: url.origin + "/" });
+    const view=await directory(env).view();
+    if(!view || (!(JSON.parse(view.snapshotJson) as Snapshot).landing.published&&!(JSON.parse(view.snapshotJson) as Snapshot).property.mapAllowed))return next(req,env);
+    const body=await directory(env).body(view.pointer.components.redirects);
+    if(!body || !JSON.parse(body.json).includes(qr[1]))return next(req,env);
+    if(req.method==="GET")ctx.waitUntil(logScan(req,env,qr[1]).catch(()=>{}));
+    return result(302,null,{location:url.origin+"/"});
   }
   const kind = nextAssetType(url);
   if (
@@ -262,23 +274,44 @@ export async function dispatch(
       return result(404);
     const action = req.headers.get("x-fence-action"),
       nonce = req.headers.get("x-fence-nonce") ?? "";
-    if (!uuid.test(nonce) || (action !== "begin" && action !== "end"))
+    if (!uuid.test(nonce) || !["begin","end","renew"].includes(action ?? ""))
       return result(400);
-    await fence(env.DB, nonce, action);
+    const d=directory(env);
+    if(action==="begin")await d.begin(nonce);
+    else if(action==="renew")await d.renew(nonce);
+    else await d.end(nonce);
     return result(204);
+  }
+  if(path === "/_edge/publication-test") {
+    if(env.PUBLICATION_TESTS_ENABLED!=="true" || req.method!=="POST" || url.search || !(await authorized(req,env.EDGE_FENCE_SECRET)))return result(404);
+    const action=req.headers.get("x-publication-test");
+    if(["after-commit","body-storage","pointer-update","pointer-ack"].includes(action??"")) {await directory(env).testFault(action!);return result(204);}
+    if(action==="evict-local-body") {
+      const pointer=await directory(env).current();if(!pointer)return result(404);
+      await caches.default.delete(new Request(url.origin+"/public/map/body/"+pointer.components.markers+".json"));return result(204);
+    }
+    return result(400);
+  }
+  if(path === "/_edge/publish" || path === "/_edge/publication-status") {
+    if(req.method!=="POST"||url.search||!(await authorized(req,env.EDGE_FENCE_SECRET))||!(await isEmpty(req)))return result(404);
+    if(path.endsWith("/publish"))await directory(env).bootstrap();
+    const ticket=req.headers.get("x-publication-ticket");
+    if(ticket&&!uuid.test(ticket))return result(400);
+    const state=ticket?await directory(env).receipt(ticket):await directory(env).diagnostics();
+    return result(200,JSON.stringify(state),{"content-type":"application/json"});
   }
   if (path.startsWith("/_edge/media/")) {
     const id = path.slice("/_edge/media/".length);
     if (
-      req.method !== "POST" ||
+      !["POST","HEAD"].includes(req.method) ||
       url.search ||
       !opaque.test(id) ||
       !(await authorized(req, env.EDGE_FENCE_SECRET))
     )
       return result(404);
-    const data = await current(env);
-    if (!data?.media.some((m) => m.id === id && m.contentType === "image/webp"))
+    if (!(await directory(env).preparedMedia(id)) && !(await directory(env).media(id).catch(()=>false)))
       return result(404);
+    if(req.method==="HEAD")return result((await env.MEDIA.head("edge-projected/"+id))?204:404);
     const bytes = await readWebp(req);
     if (!bytes) return result(400);
     await env.MEDIA.put("edge-projected/" + id, bytes, {
@@ -297,7 +330,7 @@ export async function dispatch(
       !(await isEmpty(req))
     )
       return result(404);
-    if (await claimWarm(env.DB))
+    if (await directory(env).claimWarm())
       ctx.waitUntil(
         next(
           new Request(url.origin + "/api/public-readiness", {
@@ -331,24 +364,20 @@ export async function dispatch(
     return response;
   }
   if (path.startsWith("/_edge/asset/")) {
-    const id = path.slice("/_edge/asset/".length);
-    if (!opaque.test(id) || url.search || privateRequest(req, true))
-      return result(404);
-    const lookup = async () =>
-      (await current(env))?.media.find((m) => m.id === id);
-    if (!(await lookup())) return result(404);
-    const key = "edge-projected/" + id;
-    const file = req.method === "HEAD" ? null : await env.MEDIA.get(key);
-    const asset = req.method === "HEAD" ? await env.MEDIA.head(key) : file;
-    if (!asset || asset.size > 1048576) return result(404);
-    const approved = await lookup();
-    if (!approved || asset.httpMetadata?.contentType !== approved.contentType)
-      return result(404);
-    return result(200, file?.body ?? null, {
-      "content-type": approved.contentType,
-      "content-length": String(asset.size),
-      "cross-origin-resource-policy": "same-origin",
-    });
+    const id=path.slice("/_edge/asset/".length);
+    if(!opaque.test(id)||url.search||!["GET","HEAD"].includes(req.method))return result(404);
+    if(!(await directory(env).media(id)))return result(410);
+    const cache=typeof caches==="undefined"?undefined:caches.default,key=new Request(url.href);
+    let response=await cache?.match(key);const hit=!!response;
+    if(!response){
+      const asset=await env.MEDIA.get("edge-projected/"+id);
+      if(!asset||asset.size>1048576||asset.httpMetadata?.contentType!=="image/webp")return result(404);
+      response=new Response(asset.body,{headers:{"content-type":"image/webp","content-length":String(asset.size),
+        "cache-control":"public, max-age=31536000, immutable","cross-origin-resource-policy":"same-origin","x-content-type-options":"nosniff"}});
+      if(cache)ctx.waitUntil(cache.put(key,response.clone()));
+    }
+    if(!(await directory(env).media(id)))return result(410);
+    const output=new Response(req.method==="HEAD"?null:response.body,response);output.headers.set("x-public-body-cache",hit?"HIT":"MISS");return output;
   }
   if (path.startsWith("/_edge/")) return result(404);
   if (
@@ -366,22 +395,29 @@ export async function dispatch(
     );
     return response;
   }
+  const publicItem=path==="/map" && [...url.searchParams].length===1 && uuid.test(url.searchParams.get("item")??"");
   if (
-    url.search ||
+    (url.search&&!publicItem) ||
     privateRequest(req, true) ||
     (path !== "/" && path !== "/map")
   )
     return next(req, env);
-  const data = await current(env);
-  if (!data) return result(404);
+  let view;
+  try{view=await directory(env).view();}catch{
+    return result(503,req.method==='HEAD'?null:renderPending(path==='/map'),{'content-type':'text/html; charset=utf-8','retry-after':'1',
+      'content-security-policy':"default-src 'none'; script-src 'self' '"+navigationGate.hash+"'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' wss://"+env.PUBLIC_HOST+"; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
+  }
+  if (!view) return result(404);
+  const data=(JSON.parse(view.snapshotJson) as Snapshot);
   const isMap = path === "/map" || !data.landing.published;
   if (isMap && !data.property.mapAllowed) return result(404);
-  return result(200, req.method === "HEAD" ? null : render(data, isMap), {
+  return result(200, req.method === "HEAD" ? null : render(data, isMap, { ...view.pointer,binding:view.binding }), {
     "content-type": "text/html; charset=utf-8",
+    "x-public-prepared":"1", "x-public-revision":view.pointer.revision,
     "content-security-policy":
       "default-src 'none'; script-src 'self' '" +
       navigationGate.hash +
-      "'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      "'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' wss://" + env.PUBLIC_HOST + "; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   });
 }
 export default {

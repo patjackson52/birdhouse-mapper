@@ -6,13 +6,21 @@ import { project } from "../src/snapshot.mts";
 import { readWebp } from "../src/media.mts";
 import { database, input, id, mediaId } from "./fixtures.mjs";
 const origin = "https://local.invalid";
-const env = () => ({
-  DB: database(),
-  PUBLIC_HOST: "local.invalid",
-  CLOUD_RUN_ORIGIN: "https://fixture.run.app",
-  PAGES_ORIGIN_SECRET: "P".repeat(40),
-  EDGE_FENCE_SECRET: "F".repeat(40),
-});
+// Routing unit fixture. Real SQLite DO persistence/races use the runtime suite.
+const env = () => {
+ const DB=database();
+ const view=()=>{
+  if(DB.db.prepare('SELECT count(*) n FROM pending_writes').get().n)throw Error('Publication pending');
+  const raw=DB.db.prepare('SELECT snapshot FROM publication').get().snapshot;
+  return raw?{snapshotJson:raw,pointer:{protocol:1,revision:'1'},binding:{epoch:1}}:null;
+ };
+ const stub={view,media:async id=>JSON.parse(view()?.snapshotJson??'null')?.media.some(m=>m.id===id)??false,
+  preparedMedia:()=>false,
+  begin:async nonce=>{const {fence}=await import('../src/state.mts');await fence(DB,nonce,'begin');},
+  end:async nonce=>{const {fence}=await import('../src/state.mts');await fence(DB,nonce,'end');}};
+ return {DB,DIRECTORY:{idFromName:n=>n,get:()=>stub},PUBLIC_HOST:'local.invalid',
+  CLOUD_RUN_ORIGIN:'https://fixture.run.app',PAGES_ORIGIN_SECRET:'P'.repeat(40),EDGE_FENCE_SECRET:'F'.repeat(40)};
+};
 const req = (path, options) => new Request(origin + path, options);
 const context = { waitUntil() {} };
 test("HTML and inline map JSON only include the closed, escaped projection", async () => {
@@ -129,7 +137,7 @@ test("declared image, missing asset and projected hero timing select actual visu
   assert.doesNotMatch(html, /<section[^>]+data-perf-visual/);
   assert.equal(
     (await dispatch(req("/_edge/asset/" + "cd".repeat(32)), e, context)).status,
-    404,
+    410,
   );
 });
 test("fence is only accessible with correct secret, nonce, method and no body", async () => {

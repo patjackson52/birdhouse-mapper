@@ -16,7 +16,14 @@ function setup(t, { eligible = true, onLookup, known = false } = {}) {
     COMPAT_API_URL: "https://api-fixture.run.app",
     PUBLIC_ANON_KEY: "synthetic-anonymous-key",
   };
-  if (!known) env.DB.seed(input());
+  env.DB.seed(input());
+  const stub={view:async()=>({snapshotJson:JSON.stringify(input()),pointer:{components:{redirects:'fixture'}}}),
+   body:async()=>{const before=env.DB.db.prepare('SELECT epoch FROM publication').get().epoch;
+    await onLookup?.(env.DB);
+    const after=env.DB.db.prepare('SELECT epoch FROM publication').get().epoch;
+    if(before!==after)throw Error('Publication changed');
+    return {json:JSON.stringify(eligible?['test-kiosk']:[])};}};
+  env.DIRECTORY={idFromName:n=>n,get:()=>stub};
   const lookups = [],
     scans = [],
     full = [],
@@ -77,12 +84,7 @@ test("an eligible public QR returns the canonical landing and posts one source-c
   await Promise.all(q.background);
   assert.equal(q.scans.length, 1);
   assert.equal(q.full.length, 0);
-  assert.equal(q.lookups.length, 1);
-  assert.equal(
-    q.lookups[0].query,
-    "SELECT edge.public_redirect($1) AS eligible",
-  );
-  assert.deepEqual(q.lookups[0].params, ["test-kiosk"]);
+  assert.equal(q.lookups.length, 0); // Durable prepared eligibility, no SQL read.
   const { target, init } = q.scans[0];
   assert.equal(target.pathname, "/rest/v1/rpc/log_scan");
   assert.equal(init.method, "POST");
@@ -103,7 +105,7 @@ test("an eligible public QR returns the canonical landing and posts one source-c
   });
   assert.ok(!init.body.includes("192.0.2.1"));
 });
-test("HEAD does not count; eligible GET checks the source again on each visit", async (t) => {
+test("HEAD does not count; eligibility comes from durable prepared publication", async (t) => {
   const q = setup(t);
   assert.equal((await q.run("/go/test-kiosk", { method: "HEAD" })).status, 302);
   assert.equal(q.background.length, 0);
@@ -111,7 +113,7 @@ test("HEAD does not count; eligible GET checks the source again on each visit", 
   await q.run("/go/test-kiosk");
   await q.run("/go/test-kiosk");
   await Promise.all(q.background);
-  assert.equal(q.lookups.length, 3);
+  assert.equal(q.lookups.length, 0);
   assert.equal(q.scans.length, 2);
 });
 test("unknown, private, multiple-segment, prefetched or queried redirects remain with full Next", async (t) => {
@@ -130,7 +132,7 @@ test("unknown, private, multiple-segment, prefetched or queried redirects remain
     assert.equal(result.headers.get("location"), "/legacy");
   }
   assert.equal(q.full.length, 8);
-  assert.equal(q.lookups.length, 1);
+  assert.equal(q.lookups.length, 0);
   assert.equal(q.background.length, 0);
 });
 test("a write crossing a positive lookup cannot return the old redirect or log a scan", async (t) => {
@@ -141,9 +143,7 @@ test("a write crossing a positive lookup cannot return the old redirect or log a
       db.seed(input());
     },
   });
-  const res = await q.run("/go/test-kiosk");
-  assert.equal(res.status, 503);
-  assert.equal(res.headers.get("location"), null);
+  await assert.rejects(q.run('/go/test-kiosk'),/Publication changed/);
   assert.equal(q.full.length, 0);
   assert.equal(q.background.length, 0);
 });

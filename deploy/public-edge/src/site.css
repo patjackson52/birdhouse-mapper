@@ -259,3 +259,5 @@ footer {
     padding-bottom: 2.5rem;
   }
 }
+
+#public-status:not(:empty){position:fixed;z-index:2000;bottom:1rem;left:1rem;max-width:calc(100vw - 2rem);padding:.65rem 1rem;border-radius:.5rem;background:#fef3c7;color:#713f12;box-shadow:0 2px 8px #0002;font-size:.875rem}#public-status[data-state=unavailable]{background:#fee2e2;color:#7f1d1d}

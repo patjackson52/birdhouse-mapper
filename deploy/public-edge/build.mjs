@@ -11,6 +11,8 @@ const result = await build({
   absWorkingDir: root,
   entryPoints: {
     map: "src/map.mts",
+    live: "src/live.mts",
+    sw: "../../src/app/sw.ts",
     intent: "src/intent.mts",
     site: "src/site.css",
     offline: "offline/client.mts",

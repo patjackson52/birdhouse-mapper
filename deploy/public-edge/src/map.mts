@@ -21,9 +21,15 @@ function draw(container: HTMLElement, published: MapData) {
     container.dataset.tilesReady = "true";
     performance.mark("ttrc:first-paint-tile");
   });
-  tiles.addTo(map);
-  const typeMap = new Map(types.map((t) => [t.id, t]));
+  const pending=document.body.dataset.publicPending==='true';
+  if(!pending)tiles.addTo(map);
   const items = new Map<string, L.Marker>();
+  let openId: string | null=null, layers: L.Layer[]=[];
+  let lastMarkers='', lastTypes='', lastGeometry='';
+  function replaceMarkers(markers:MapData['markers'],types:MapData['types']) {
+  const selected=openId;
+  for(const marker of items.values())marker.remove();items.clear();
+  const typeMap = new Map(types.map((t) => [t.id, t]));
   for (const item of markers) {
     const type = typeMap.get(item.item_type_id);
     const pin = document.createElement("div");
@@ -56,12 +62,40 @@ function draw(container: HTMLElement, published: MapData) {
     link.dataset.fullApp = "";
     body.append(name, document.createElement("br"), link);
     marker.bindPopup(body).addTo(map);
+    marker.on("popupopen",()=>{openId=item.id;});
+    marker.on("popupclose",()=>{if(openId===item.id)openId=null;});
+    const element=marker.getElement(),position=marker.getLatLng();
+    if(element){element.dataset.publicItem=item.id;element.dataset.publicLatitude=String(position.lat);element.dataset.publicLongitude=String(position.lng);}
     items.set(item.id, marker);
   }
+  if(selected&&items.has(selected))items.get(selected)!.openPopup();
   container.dataset.markersReady = String(items.size);
+  }
+  replaceMarkers(markers,types);
+  const deepItem=new URL(location.href).searchParams.get('item');if(deepItem&&items.has(deepItem))items.get(deepItem)!.openPopup();
   performance.mark("ttrc:all-markers");
+  document.addEventListener('public-withdrawn',()=>{for(const marker of items.values())marker.remove();items.clear();for(const layer of layers)layer.remove();layers=[];lastMarkers='';lastTypes='';lastGeometry='';container.dataset.markersReady='0';container.hidden=true;});
+  document.addEventListener('public-data',event=>{
+    const detail=(event as CustomEvent<{data:Snapshot;pointer:{property:string;revision:string;components:Record<string,string>};geometry:{id:string;name:string;color:string;opacity:number;visible_default:boolean;geojson:Parameters<typeof L.geoJSON>[0]}[];previous:{property:string}|null;applied:boolean}>).detail;
+    const {data,pointer,geometry,previous}=detail;
+    if(!data.property.mapAllowed){for(const marker of items.values())marker.remove();items.clear();for(const layer of layers)layer.remove();layers=[];container.hidden=true;detail.applied=true;return;}
+    container.hidden=false;map.invalidateSize({pan:false});
+    if(!map.hasLayer(tiles))tiles.addTo(map);
+    const heading=document.querySelector('[data-perf-headline]');if(heading)heading.textContent=data.property.name;
+    if(!previous||previous.property!==pointer.property)map.setView([data.property.lat,data.property.lng],data.property.zoom);
+    if(lastMarkers!==pointer.components.markers||lastTypes!==pointer.components.types){replaceMarkers(data.markers,data.types);lastMarkers=pointer.components.markers;lastTypes=pointer.components.types;}
+    if(lastGeometry!==pointer.components.geometry){
+      for(const layer of layers)layer.remove();layers=[];
+      for(const layer of geometry)if(layer.visible_default){const drawn=L.geoJSON(layer.geojson,{style:{color:layer.color,opacity:layer.opacity,fillOpacity:Math.min(.2,layer.opacity)}}).addTo(map);layers.push(drawn);}
+      lastGeometry=pointer.components.geometry;
+    }
+    container.dataset.publicVersion=pointer.revision;detail.applied=true;
+  });
+  function viewport(){const center=map.getCenter();container.dataset.publicCenterLatitude=String(center.lat);container.dataset.publicCenterLongitude=String(center.lng);container.dataset.publicZoom=String(map.getZoom());}
+  map.on('moveend zoomend',viewport);viewport();
   map.whenReady(() => {
     container.dataset.interactive = "true";
     performance.mark("ttrc:interactive");
+    document.dispatchEvent(new CustomEvent("public-map-mounted"));
   });
 }

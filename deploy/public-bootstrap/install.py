@@ -107,6 +107,21 @@ def main():
         '--role-name','fairbanks_staging_owner','--ssl','verify-full'])
     if urlsplit(expected).hostname != urlsplit(cfg['ownerDsn']).hostname:
         raise ValueError('Connection is not the independently resolved performance branch')
+    if args.apply:
+        # Refuse a live upgrade before changing any roles/functions/site rows.
+        # The administrative wrapper sets only an opaque acknowledged nonce.
+        inspect = subprocess.run(PSQL, input="SELECT to_regprocedure('edge.capture_publication()') IS NOT NULL;",
+                                 env=connection(cfg['ownerDsn'], False), capture_output=True, text=True)
+        if inspect.returncode:
+            raise ValueError('Publication activation check failed')
+        if inspect.stdout.strip() == 't':
+            nonce = os.environ.get('FAIRBANKS_PUBLICATION_NONCE', '')
+            if not re.fullmatch(r'[a-f0-9-]{36}', nonce):
+                raise ValueError('Active publication upgrades require the durable administrative wrapper')
+            check = "SELECT EXISTS(SELECT FROM edge.publication_intents WHERE nonce=" + literal(nonce) + "::uuid AND NOT closed AND deadline>clock_timestamp());"
+            acknowledged = subprocess.run(PSQL, input=check, env=connection(cfg['ownerDsn'], False), capture_output=True, text=True)
+            if acknowledged.returncode or acknowledged.stdout.strip() != 't':
+                raise ValueError('Active publication upgrade has no acknowledged intent')
     sql = ''
     if args.apply:
         if not args.credentials:
