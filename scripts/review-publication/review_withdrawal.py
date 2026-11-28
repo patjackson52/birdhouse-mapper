@@ -48,6 +48,14 @@ SELECT json_build_object('id',m->>'id','location',edge.public_media(m->>'id'))
         url = f"https://{before['media_hosts'][0]}/storage/v1/object/public/{bucket}/{path}"
         page = {"/": {"content": [{"type": "Hero", "props": {"title": "Published review " + tag,
                 "subtitle": "Isolated review", "backgroundImageUrl": url, "ctaLabel": "Map", "ctaHref": "/map"}}]}}
+        gallery = {"type": "Gallery", "props": {"images": [
+            {"url": url, "caption": "Approved gallery first"},
+            {"url": "https://external.example.invalid/photo.png", "caption": "Unpublished external image"},
+            {"url": url, "caption": "Approved gallery second"},
+        ]}}
+        image = {"type": "ImageBlock", "props": {"url": url, "caption": "Approved nested image"}}
+        columns = {"type": "Columns", "props": {"columnCount": 2, "column-0": [gallery], "column-1": [image]}}
+        page["/"]["content"].append({"type": "Section", "props": {"content": [columns]}})
         draft = {"/": {"content": [{"type": "Hero", "props": {"title": "Draft review " + tag}}]}}
         sql = f"""
 DO $$ BEGIN IF (SELECT to_jsonb(s) FROM edge.site s) <> {literal(json.dumps(before))}::jsonb
@@ -100,11 +108,13 @@ SELECT (SELECT to_jsonb(s) FROM edge.site s)={saved}::jsonb
 
     def patch(self, table, key, value, updates):
         st, _, _ = self.call("PATCH", f"/rest/v1/{table}?{key}=eq.{uid(value)}",
-                token=self.state["admin"]["session"]["access_token"], body=updates,
+                token=self.patch_token, body=updates,
                 headers={"Prefer": "return=minimal"})
         require(st == 204, "fixture_authorized_change_" + str(st))
 
     def check(self):
+        # The long-lived reserved session belongs to the protected cold trial.
+        self.patch_token = self.new_admin_session()["access_token"]
         meta, photo, original = self.fixture()
         tag, prop = meta["tag"], meta["property"]
         asset = "/_edge/asset/" + photo["id"]
@@ -115,6 +125,16 @@ SELECT (SELECT to_jsonb(s) FROM edge.site s)={saved}::jsonb
             require(st == 200 and ("Published review " + tag).encode() in body and
                     ("Draft review " + tag).encode() not in body and asset.encode() in body and
                     "no-store" in headers.get("cache-control", ""), "published_clean_html")
+            captions = [b"Approved gallery first", b"Approved gallery second", b"Approved nested image"]
+            require(all(body.count(c) == 1 for c in captions) and
+                    [body.index(c) for c in captions] == sorted(body.index(c) for c in captions), "nested_gallery_order")
+            snapshot = json.loads(self.sql("SELECT edge.public_snapshot();"))
+            public_json = json.dumps(snapshot, ensure_ascii=False).encode()
+            require(all(set(m) == {"id", "contentType"} and m["contentType"] == "image/webp" for m in snapshot["media"])
+                    and sum(m["id"] == photo["id"] for m in snapshot["media"]) == 1, "opaque_manifest_once")
+            require(all(v not in body and v not in public_json for v in (
+                b"external.example.invalid", b"Unpublished external image", b"/storage/v1/object/",
+                b'"byRef"', b'"hosts"', photo["location"]["path"].encode())), "nested_public_output")
             st, h, image = self.fetch(asset)
             require(st == 200 and image[:4] == b"RIFF" and image[8:12] == b"WEBP"
                     and "no-store" in h.get("cache-control", ""), "published_webp")
@@ -134,6 +154,8 @@ SELECT (SELECT to_jsonb(s) FROM edge.site s)={saved}::jsonb
             self.restore(meta)
         require(self.markers() == original, "original_scope_restore")
         return {"published_draft_absent": True, "public_image_status": 200, "withdrawn_image_status": 404,
+                "approved_nested_images_rendered": 3, "opaque_image_deduplicated": True,
+                "external_media_excluded": True, "private_lookup_omitted": True,
                 "password_and_unlisted_status": 404, "original_binding_exact": True,
                 "original_markers": len(original), "pending_test_fences": 0, "retained_test_sites": 0}
 
