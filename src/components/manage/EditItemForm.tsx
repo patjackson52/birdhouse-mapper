@@ -186,114 +186,121 @@ export default function EditItemForm({
         }
       }
 
-      // Update the item via offline store
-      const { mutationId } = await offlineStore.updateItem(
-        itemId,
-        {
-          name,
-          description: description || null,
-          latitude,
-          longitude,
-          item_type_id: selectedTypeId,
-          custom_field_values: cfValues,
-          status,
-        },
-        orgId,
-        propertyId,
-      );
-
-      // If location changed, enqueue location_history insert
-      if (latitude !== originalLatitude || longitude !== originalLongitude) {
-        await enqueueMutation(offlineStore.db, {
-          table: 'location_history',
-          operation: 'insert',
-          record_id: crypto.randomUUID(),
-          payload: {
-            item_id: itemId,
+      // Publish the parent, associations and photo blobs as one local commit.
+      // Other tabs cannot claim the mutation before all selected bytes exist.
+      await offlineStore.db.transaction('rw',
+        [offlineStore.db.items,offlineStore.db.item_updates,offlineStore.db.mutation_queue,
+         offlineStore.db.photo_blobs,offlineStore.db.photos],async()=>{
+        // Update the item via offline store
+        const { mutationId } = await offlineStore.updateItem(
+          itemId,
+          {
+            name,
+            description: description || null,
             latitude,
             longitude,
-            created_by: userId,
+            item_type_id: selectedTypeId,
+            custom_field_values: cfValues,
+            status,
           },
-          org_id: orgId,
-          property_id: propertyId,
-        });
-      }
+          orgId,
+          propertyId,
+        );
 
-      // Update entities: enqueue delete all existing, then insert current selection
-      await enqueueMutation(offlineStore.db, {
-        table: 'item_entities',
-        operation: 'delete',
-        record_id: itemId,
-        payload: { item_id: itemId },
-        org_id: orgId,
-        property_id: propertyId,
-      });
+        // If location changed, enqueue location_history insert
+        if (latitude !== originalLatitude || longitude !== originalLongitude) {
+          await enqueueMutation(offlineStore.db, {
+            table: 'location_history',
+            operation: 'insert',
+            record_id: crypto.randomUUID(),
+            payload: {
+              item_id: itemId,
+              latitude,
+              longitude,
+              created_by: userId,
+            },
+            org_id: orgId,
+            property_id: propertyId,
+          });
+        }
 
-      const allEntityIds = Object.values(selectedEntityIds).flat();
-      for (const entityId of allEntityIds) {
+        // Update entities: enqueue delete all existing, then insert current selection
         await enqueueMutation(offlineStore.db, {
           table: 'item_entities',
-          operation: 'insert',
-          record_id: crypto.randomUUID(),
-          payload: { item_id: itemId, entity_id: entityId },
+          operation: 'delete',
+          record_id: itemId,
+          payload: { item_id: itemId },
           org_id: orgId,
           property_id: propertyId,
         });
-      }
 
-      // Handle photo removals via mutation queue
-      const remainingExistingPhotos = existingPhotos.filter(
-        (p) => !photosToRemove.includes(p.id)
-      );
-
-      if (photosToRemove.length > 0) {
-        for (const photoId of photosToRemove) {
+        const allEntityIds = Object.values(selectedEntityIds).flat();
+        for (const entityId of allEntityIds) {
           await enqueueMutation(offlineStore.db, {
-            table: 'photos',
-            operation: 'delete',
-            record_id: photoId,
-            payload: { id: photoId },
+            table: 'item_entities',
+            operation: 'insert',
+            record_id: crypto.randomUUID(),
+            payload: { item_id: itemId, entity_id: entityId },
             org_id: orgId,
             property_id: propertyId,
           });
         }
 
-        // Also remove from local IndexedDB cache
-        for (const photoId of photosToRemove) {
-          await offlineStore.db.photos.delete(photoId);
-        }
-
-        // If primary photo was removed, reassign primary
-        const photosBeingRemoved = existingPhotos.filter((p) =>
-          photosToRemove.includes(p.id)
+        // Handle photo removals via mutation queue
+        const remainingExistingPhotos = existingPhotos.filter(
+          (p) => !photosToRemove.includes(p.id)
         );
-        const primaryRemoved = photosBeingRemoved.some((p) => p.is_primary);
-        if (primaryRemoved && remainingExistingPhotos.length > 0) {
-          await enqueueMutation(offlineStore.db, {
-            table: 'photos',
-            operation: 'update',
-            record_id: remainingExistingPhotos[0].id,
-            payload: { is_primary: true },
-            org_id: orgId,
-            property_id: propertyId,
+
+        if (photosToRemove.length > 0) {
+          for (const photoId of photosToRemove) {
+            await enqueueMutation(offlineStore.db, {
+              table: 'photos',
+              operation: 'delete',
+              record_id: photoId,
+              payload: { id: photoId },
+              org_id: orgId,
+              property_id: propertyId,
+            });
+          }
+
+          // Also remove from local IndexedDB cache
+          for (const photoId of photosToRemove) {
+            await offlineStore.db.photos.delete(photoId);
+          }
+
+          // If primary photo was removed, reassign primary
+          const photosBeingRemoved = existingPhotos.filter((p) =>
+            photosToRemove.includes(p.id)
+          );
+          const primaryRemoved = photosBeingRemoved.some((p) => p.is_primary);
+          if (primaryRemoved && remainingExistingPhotos.length > 0) {
+            await enqueueMutation(offlineStore.db, {
+              table: 'photos',
+              operation: 'update',
+              record_id: remainingExistingPhotos[0].id,
+              payload: { is_primary: true },
+              org_id: orgId,
+              property_id: propertyId,
+            });
+          }
+        }
+
+        // Store new photos as blobs for offline sync
+        const needsPrimaryFromNew = remainingExistingPhotos.length === 0;
+
+        for (let i = 0; i < photos.length; i++) {
+          const file = photos[i];
+          await storePhotoBlob(offlineStore.db, {
+            mutation_id: mutationId,
+            blob: file,
+            filename: `${itemId}/${Date.now()}_${i}.jpg`,
+            item_id: itemId,
+            update_id: null,
+            is_primary: needsPrimaryFromNew && i === 0,
           });
         }
-      }
-
-      // Store new photos as blobs for offline sync
-      const needsPrimaryFromNew = remainingExistingPhotos.length === 0;
-
-      for (let i = 0; i < photos.length; i++) {
-        const file = photos[i];
-        await storePhotoBlob(offlineStore.db, {
-          mutation_id: mutationId,
-          blob: file,
-          filename: `${itemId}/${Date.now()}_${i}.jpg`,
-          item_id: itemId,
-          update_id: null,
-          is_primary: needsPrimaryFromNew && i === 0,
-        });
-      }
+      });
+      void offlineStore.triggerSync();
 
       router.push('/manage');
       router.refresh();
