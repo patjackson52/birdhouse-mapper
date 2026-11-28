@@ -159,6 +159,8 @@ const TABLES_WITHOUT_TIMESTAMPS = new Set([
   'update_types', 'update_type_fields', 'custom_fields',
 ]);
 
+const MAX_CONCURRENT_TABLE_SYNCS = 4;
+
 const SYNC_TABLES = [
   'items', 'item_types', 'custom_fields', 'item_updates', 'update_types',
   'update_type_fields', 'photos', 'entities', 'entity_types', 'geo_layers',
@@ -173,7 +175,7 @@ export async function syncPropertyData(
 ): Promise<void> {
   const now = new Date().toISOString();
 
-  for (const tableName of SYNC_TABLES) {
+  async function syncTable(tableName: typeof SYNC_TABLES[number]) {
     const metaId = `${propertyId}:${tableName}`;
     const meta = await db.sync_metadata.get(metaId);
     const lastSynced = meta?.last_synced_at || '1970-01-01T00:00:00Z';
@@ -208,7 +210,7 @@ export async function syncPropertyData(
         id: metaId, property_id: propertyId, table_name: tableName,
         last_synced_at: meta?.last_synced_at || '', record_count: meta?.record_count || 0, status: 'error',
       });
-      continue;
+      return;
     }
 
     if (data && data.length > 0) {
@@ -259,6 +261,23 @@ export async function syncPropertyData(
       last_synced_at: now, record_count: totalCount, status: 'fresh',
     });
   }
+
+  let nextTable = 0;
+  let failure: { cause: unknown } | undefined;
+  async function syncNextTables() {
+    while (!failure && nextTable < SYNC_TABLES.length) {
+      const tableName = SYNC_TABLES[nextTable++];
+      try {
+        await syncTable(tableName);
+      } catch (cause) {
+        // Stop scheduling on an unexpected failure. Let in-flight writes settle before rejecting.
+        failure ??= { cause };
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: MAX_CONCURRENT_TABLE_SYNCS }, syncNextTables));
+  if (failure) throw failure.cause;
 
   // Discard local pending mutations that conflict with newer server data
   const pendingMutations = await db.mutation_queue.where('status').anyOf('pending', 'failed').toArray();
