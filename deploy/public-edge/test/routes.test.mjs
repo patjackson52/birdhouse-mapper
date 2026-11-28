@@ -23,6 +23,30 @@ const env = () => {
 };
 const req = (path, options) => new Request(origin + path, options);
 const context = { waitUntil() {} };
+test("original UI mode serves the unchanged Next application instead of a reduced map", async (t) => {
+  const e = { ...env(), PUBLIC_DOCUMENT_MODE: 'origin' };
+  e.DIRECTORY.get = () => { throw Error('Original document requests must not use reduced data'); };
+  const seen = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    seen.push({ url, init });
+    return new Response(init.method === 'HEAD' ? null : '<!doctype html><html><body>Original application</body></html>', {
+      headers: { 'content-type': 'text/html', 'set-cookie': 'fixture-session=preserved; Secure' },
+    });
+  });
+  for (const [path, init] of [['/', {}], ['/map', {}], ['/map?item=' + id, {}],
+    ['/map', { method: 'HEAD' }], ['/map', { headers: { cookie: 'account=fixture', rsc: '1' } }]]) {
+    const response = await dispatch(req(path, init), e, context);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('x-public-prepared'), null);
+    assert.match(response.headers.get('cache-control'), /no-store/);
+    assert.ok(response.headers.getSetCookie().includes('fixture-session=preserved; Secure'));
+    assert.equal(seen.at(-1).url, 'https://fixture.run.app' + path);
+    if (init.method === 'HEAD') assert.equal(response.body, null);
+    else assert.match(await response.text(), /Original application/);
+  }
+  assert.equal(seen.at(-1).init.headers.get('cookie'), 'account=fixture');
+  assert.equal(seen.at(-1).init.headers.get('rsc'), '1');
+});
 test("HTML and inline map JSON only include the closed, escaped projection", async () => {
   const e = env(),
     s = input();

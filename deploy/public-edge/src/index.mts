@@ -380,6 +380,11 @@ export async function dispatch(
     const output=new Response(req.method==="HEAD"?null:response.body,response);output.headers.set("x-public-body-cache",hit?"HIT":"MISS");return output;
   }
   if (path.startsWith("/_edge/")) return result(404);
+  // Transitional version B baseline: show the real Next interface while its
+  // complete public document/data cache is being prepared. Publication,
+  // private routing and immutable asset safeguards above remain available.
+  // Do not fall back to the reduced renderer when original UI mode is chosen.
+  if (env.PUBLIC_DOCUMENT_MODE === "origin") return next(req, env);
   if (
     req.method === "GET" &&
     (path === "/" || path === "/map") &&
