@@ -5,6 +5,11 @@ Nearest-rank quantiles are shown for complete observations and for every intende
 case. An unknown authority observation has delay in (-infinity,+infinity), so its
 rank can fall anywhere. Observer strata remain separate; a combined plan review
 explicitly identifies both methods. No HTTP, credentials or business data.
+
+Successful send and SQL COMMIT timestamps were not retained. clientStarted is a
+coordinator mark before intent journaling and dispatch, so its elapsed time to
+ACK/visibility is an upper bound for request-send elapsed time. Actual COMMIT is
+between send and canonical ACK; ACK-to-visible alone is not COMMIT-to-visible.
 """
 import collections
 import json
@@ -48,6 +53,11 @@ def review(data, scope, cohort):
         "schema": 1, "role": "freshness-cohort-review", "scope": scope,
         "observerMethods": dict(collections.Counter(r["method"] for r in data)),
         "cohort": cohort, "primaryMetric": field, "intendedCases": len(data),
+        "primaryClockMeaning": {
+            "connected": "canonical-ack-witness-to-visible-not-exact-database-commit",
+            "fresh": "navigation-intent-to-visible",
+            "reconnecting": "network-restoration-interval-to-visible",
+        }[cohort],
         "verifiedObservations": len(known),
         "unknownAuthorityObservations": sum(authority_unknown(r) for r in data),
         "genuineReadinessTimeouts": sum(r["outcome"] == "timeout" and not authority_unknown(r) for r in data),
@@ -63,6 +73,56 @@ def review(data, scope, cohort):
     }
 
 
+def upper_quantiles(values):
+    values = sorted(values)
+    return {"n": len(values), "method": "empirical-nearest-rank-upper-bounds",
+            **{label: values[math.ceil(len(values) * p) - 1]
+               if math.isfinite(values[math.ceil(len(values) * p) - 1]) else None
+               for label, p in (("p50UpperMs", .5), ("p95UpperMs", .95), ("maximumUpperMs", 1))}}
+
+
+def clock_review(data, scope):
+    known = [r for r in data if r["outcome"] == "visible"]
+    ack_upper = [r["phases"]["commitConfirmed"]["upperMs"] - r["clientStarted"]["lowerMs"] for r in data]
+    visible_upper = [r["clientVisible"]["upperMs"] - r["clientStarted"]["lowerMs"] for r in known]
+    commit_bounds = []
+    intended_visible_upper = []
+    for row in data:
+        if authority_unknown(row):
+            commit_bounds.append((-math.inf, math.inf))
+            intended_visible_upper.append(math.inf)
+        elif row["outcome"] == "visible":
+            # Send was after clientStarted; SQL COMMIT was after send and before
+            # canonical ACK. The exact send and SQL COMMIT clocks were not saved.
+            lower = row["clientVisible"]["lowerMs"] - row["phases"]["commitConfirmed"]["upperMs"]
+            upper = row["clientVisible"]["upperMs"] - row["clientStarted"]["lowerMs"]
+            commit_bounds.append((lower, upper))
+            intended_visible_upper.append(upper)
+        else:
+            commit_bounds.append((row["commitToVisible"]["lowerMs"], math.inf))
+            intended_visible_upper.append(math.inf)
+    commit_quantiles = quantiles(commit_bounds)
+    for label in ("p50", "p95", "maximum"):
+        commit_quantiles[label]["estimateMs"] = None
+    return {
+        "schema": 1, "role": "write-clock-bounds-review", "scope": scope,
+        "observerMethods": dict(collections.Counter(r["method"] for r in data)),
+        "intendedCases": len(data), "verifiedVisibleCases": len(known),
+        "exactRequestSendClockRetained": False, "exactDatabaseCommitClockRetained": False,
+        "preDispatchWitness": "connected-clientStarted-before-state-and-intent-journal-fsync-and-fetch",
+        "actualDatabaseCommitBracket": "after-request-send-before-canonical-ack",
+        "retainedDatabaseCommitBracket": "after-pre-dispatch-witness-before-canonical-ack",
+        "requestSendToCanonicalAckDuration": None,
+        "requestSendToCanonicalAckUpperBounds": upper_quantiles(ack_upper),
+        "verifiedRequestSendToVisibleUpperBounds": upper_quantiles(visible_upper),
+        "allIntendedRequestSendToVisibleUpperBounds": upper_quantiles(intended_visible_upper),
+        "actualDatabaseCommitToVisibleQuantileBounds": commit_quantiles,
+        "unknownObservationHandling": "unbounded-rank-interval-no-cutoff-lower-bound",
+        "upperBoundIncludesPreDispatchLocalJournalOverhead": True,
+        "midpointIsNotAnEstimateOfUnobservedCommitTime": True,
+    }
+
+
 def main():
     rows = [json.loads(line) for line in open(sys.argv[1]) if line.strip()]
     assert len(rows) == 300
@@ -74,6 +134,9 @@ def main():
             data = [r for r in rows if r["cohort"] == cohort and (method is None or r["method"] == method)]
             scope = "planned-100-explicit-mixed-observers" if method is None else "observer-stratum"
             print(json.dumps(review(data, scope, cohort), separators=(",", ":"), allow_nan=False))
+        connected = [r for r in rows if r["cohort"] == "connected" and (method is None or r["method"] == method)]
+        print(json.dumps(clock_review(connected, "planned-100-explicit-mixed-observers" if method is None else "observer-stratum"),
+                         separators=(",", ":"), allow_nan=False))
     trials = [r for r in rows if r["cohort"] == "connected"]
     def difference(a, b):
         return b["lowerMs"] - a["upperMs"], b["upperMs"] - a["lowerMs"]
