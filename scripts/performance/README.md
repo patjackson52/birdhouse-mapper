@@ -1,0 +1,59 @@
+# Public entry and retained-session measurements
+
+Run the same pinned Playwright Chromium build on the same host against each target. `measure.ts` writes one aggregate JSON line per attempt. It keeps the service worker, IndexedDB and normal HTTP caching enabled. It does not route requests through Playwright interception. No HAR, tracing, screenshots, page text, URLs, request headers, query strings, payloads, cookie values or filenames go in the results.
+
+## Inputs
+
+Place the operator configuration on the encrypted volume, with permissions 0600 for protected measurements. Set `PERF_CONFIG_FILE` to its path. For hosted runs also point `TMPDIR` at an existing private directory on the encrypted volume, so ephemeral Chromium profiles are removed there when the browser closes. Keep Playwright debugging disabled.
+
+| Field | Meaning |
+|---|---|
+| `target`, `origin`, `expectedMarkers` | Target label (`production`, `migration`, `experiment`, or loopback `fixture`), exact origin with no trailing slash, independently verified published marker count. |
+| `headlineSelector`, `visualSelector`, `mapNavSelector` | Select the actual visible hero headline, primary visual and actionable Map link. Calibrate these once against each design's equivalent content. Do not use a spinner, an unrelated below-fold picture, or a navigation logo as a surrogate for the primary visual. The default selectors support explicit `data-perf-*` annotations and ordinary hero assets. |
+| `signinSelector` | Optional visible Sign In link for isolated staging. |
+| `qrPath` | Existing kiosk path, isolated staging only. Some existing QR destinations are landing pages. QR timing includes following the redirect and clicking their Map navigation. |
+| `cookies`, `memberText` | Playwright cookie array for the synthetic scoped admin and an exact expected membership label for the protected route. Keep separate configs for public and authenticated runs. Never send a human browser profile or credentials to the harness. |
+
+Only anonymous landing, Map and navigation measurements are available on the production hostname. Staging Chromium blocks DNS resolution and page-target network access to the production and original provider hostnames. There are no sign-in submissions, business mutations or SQL calls. QR analytics and retained-session refreshes occur only in isolated staging. `smoke.ts` runs a loopback server with synthetic identifiers.
+
+## Profiles and journeys
+
+**Desktop** uses 1150 × 850 CSS pixels, DPR 1, unthrottled connection and CPU. **Mobile 4G** uses Chromium's Pixel 7 device parameters and a 393 × 851 CSS viewport, touch input, 150 ms emulated network latency, 1.6 Mbps down, 750 kbps up, and 4× CPU slowdown on the page target. These are explicitly emulated profiles. Service-worker-originated transfers are reported separately because they can use an independent target. Record the host, Chromium version, UTC window, site and API revisions, edge cache state where available, and active provider region in the report.
+
+| Scenario | Start and stop |
+|---|---|
+| `landing` | Navigate to the public origin. Stop after visible headline, Map navigation and rendered primary visual are all available. |
+| `direct-map` | Navigate directly to Map. Stop after map, expected markers, interaction target and usable tiles are present. |
+| `immediate-map` | Start at landing and click the first visible Map link as soon as it is actionable. Report both original navigation and click-relative clocks. |
+| `hover-map`, `focus-map`, `touch-map` | Wait for useful landing, then hover/focus and dwell two seconds, or dwell two seconds before a real 120-ms touchscreen press. Focus navigation uses Enter. Touch requires mobile. |
+| `pan-map` | Isolated staging only. Immediately after initial map readiness, drag the map by 35 CSS pixels and require the pan layer to move within three seconds. This records responsiveness while deferred work can still be active. |
+| `qr` | Follow the existing staging kiosk path. Verify the redirect stays on staging and reaches the published map or its actual landing link. |
+| `protected` | Navigate straight to scoped members with a retained fixture cookie. Require the exact protected route and the expected visible member label on the first navigation. |
+| `sign-in`, `hover-sign-in`, `focus-sign-in`, `touch-sign-in` | Follow the public Sign In link on isolated staging and wait for a visible email input. These scenarios do not submit credentials. |
+
+## Readiness and traffic
+
+The page samples visible DOM at animation frames from document creation. The primary visual must be a loaded image with natural dimensions, a visibly styled gradient/SVG, or a CSS background whose resource completed. A real Map link must be visible; selecting its rendered link also exercises it in the navigation scenarios.
+
+The map container must intersect the viewport. All published markers must have rendered; record the expected count from the independent publication/scope review before each dataset changes. The map must expose an interactive marker. At least six of nine evenly spaced points in the visible map rectangle must be covered by visible, loaded tile images with nonzero natural size. A single tile or an empty tile canvas cannot pass. Per-marker identity and deep-link correctness are checked separately, outside the timing loop.
+
+Timings in milliseconds include document TTFB (Navigation Timing responseStart when available; CDP document response for a navigation chain), first headline/navigation/visual, full useful landing, first map container, all markers, usable tiles and complete usable map. Click-only SPA navigation with no new document has a null click-document TTFB. Since the direct map and actual landing are separate journeys, a slow preload on landing cannot conceal a cold direct-map failure.
+
+CDP collects request starts, initiator-to-resource category counts, response compression, memory/disk-cache and worker responses, and encoded page-target response bytes. Pending requests contribute the encoded body bytes already received. Counts and bytes include requests started within the window, through the readiness timestamp and again two seconds later. Fixed categories distinguish public bootstrap, REST map tables, other database work, SSR documents, scripts, CSS, images/fonts, tiles, auth, readiness and Server Actions. Service-worker-originated requests and their available completed response sizes are separate, to avoid counting a forwarded response twice. These are browser-observed transfer measurements; browser-internal traffic and server-to-database/backend subrequests require provider corroboration.
+
+## Protocol
+
+1. Release the test host and browser workload with the migration coordinator. Inspect the aggregate-only local fixture before visiting a hosted target. Keep production, migration and experiment results separate.
+2. Establish a warm backend deliberately on isolated staging before measuring a warm series. Confirm provider activity independently. Do not classify production infrastructure as provider-verified warm without provider evidence; record the repeated anonymous-visit condition. Keep edge cache state distinct from browser cache.
+3. Run five fresh/cached pairs for each compared profile and core journey. Each pair starts with a new empty browser context. A same-context revisit after an about:blank navigation preserves assets, service worker, cookies and map IndexedDB. Browser process and host DNS/connection caches may remain warm across pairs. Alternate targets across batches to reduce external tile/CDN drift. Report all attempts, including failures.
+4. For each cold trial, require separate independent provider evidence of zero active and zero idle instances for both current revisions, plus the successful suspension and idle state of the correct database endpoint. Use `PERF_COLD_PROOF_FILE` containing `trial`, `observedAtUtc`, `commonZeroUtc`, `suspendFinishedUtc`, numeric `appActive`, `appIdle`, `apiActive`, `apiIdle` and boolean `databaseIdle`. Run exactly one fresh measurement per proof. Record `firstRequestUtc`; later backfill complete request buckets, instance-start reasons, current traffic assignments and endpoint operations. A pure edge visit can succeed without waking compute; corroborate the continued zero state. A restarted or already-warm service invalidates its cold classification.
+5. For the selected design, collect at least three independent natural-idle trials. For independent three-sample cold comparisons on both devices, use six separate sleep windows; back-to-back loads sharing one wake are one infrastructure trial. Keep direct-map cold entry and landing/intent cold entry distinct. Verify static landing load while backends are unavailable; separately exercise protected session recovery and marker interaction while background synchronization is in progress.
+6. Report sample size, median, min–max, cold individual timings, and failures per profile/journey/cache state. Give cold starts and edge cache misses their own rows. Separate target pass/fail values and actual cold/warm provider evidence.
+
+```sh
+node --import tsx scripts/performance/smoke.ts
+node --import tsx scripts/performance/measure.ts scenario=direct-map profile=desktop infra=warm runs=5 pair=yes >> "$PERF_AGGREGATES"
+node --import tsx scripts/performance/measure.ts scenario=landing profile=mobile4g infra=warm runs=5 pair=yes >> "$PERF_AGGREGATES"
+node --import tsx scripts/performance/measure.ts scenario=direct-map profile=desktop infra=cold runs=1 pair=no trial=1 >> "$PERF_AGGREGATES"
+node --import tsx scripts/performance/summarize.ts < "$PERF_AGGREGATES"
+```
