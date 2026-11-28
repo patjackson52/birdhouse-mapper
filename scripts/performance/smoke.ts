@@ -16,6 +16,16 @@ async function main() {
       res.end();
       return;
     }
+    if (p === '/gate.js') {
+      res.writeHead(200, { 'content-type': 'text/javascript' });
+      res.end(`document.addEventListener('click', e => {
+        if (!e.target.closest('a[href="/login"]')) return;
+        e.preventDefault();
+        document.getElementById('wake-status').textContent = 'Opening';
+        setTimeout(() => location.assign('/login'), 120);
+      });`);
+      return;
+    }
     if (p === '/tile.svg') {
       res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400, immutable' });
       res.end(
@@ -24,7 +34,7 @@ async function main() {
       return;
     }
     const landing =
-      '<main><h1>Fixture map</h1><a href="/map">Map</a> <a href="/login">Sign in</a><img data-perf-visual src="/tile.svg"></main>';
+      '<script src="/gate.js"></script><main><div id="wake-status" role="status"></div><h1>Fixture map</h1><a href="/map">Map</a> <a href="/login">Sign in</a><img data-perf-visual src="/tile.svg"></main>';
     const map =
       '<div data-perf-map style="position:relative;width:300px;height:250px"><img data-perf-tile src="/tile.svg" style="position:absolute;width:100%;height:100%">' +
       '<button data-perf-marker tabindex="0" style="position:relative">Map point</button>'.repeat(7) +
@@ -74,6 +84,7 @@ async function main() {
       ['pan-map', 'desktop'],
       ['qr', 'desktop'],
       ['protected', 'desktop'],
+      ['sign-in', 'desktop'],
       ['touch-map', 'mobile4g'],
     ];
     for (const [scenario, profile] of cases) {
@@ -116,6 +127,10 @@ async function main() {
           rows[1].atReady.groups['other']?.cache || rows[1].atReady.groups['image']?.cache,
           'cached bytes measured',
         );
+      }
+      if (scenario === 'sign-in') {
+        assert.ok(Number.isFinite(rows[0].wakeFeedbackAfterClickMs));
+        assert.ok(rows[0].wakeFeedbackPaintOpportunityAfterClickMs > rows[0].wakeFeedbackAfterClickMs);
       }
       console.log(scenario + ' ' + profile + ' passed');
     }

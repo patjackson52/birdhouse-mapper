@@ -228,16 +228,24 @@ async function contextFor(browser: Awaited<ReturnType<typeof chromium.launch>>, 
     });
     await ctx.addInitScript({
       content: `if (window===window.top && location.origin===${JSON.stringify(config.origin)}) {
-      document.addEventListener('DOMContentLoaded', () => {
+      const findStatus=new MutationObserver(() => {
         const status=document.querySelector('#wake-status,[data-perf-wake-feedback]');
         if(!status)return;
-        const visible=()=>status.textContent.trim() && status.checkVisibility({visibilityProperty:true,opacityProperty:true}) && status.getBoundingClientRect().height>0;
-        new MutationObserver(()=>requestAnimationFrame(()=>{
+        findStatus.disconnect();
+        const visible=()=>{
+          const r=status.getBoundingClientRect();
+          return status.textContent.trim() && status.checkVisibility({visibilityProperty:true,opacityProperty:true})
+            && r.height>0 && r.width>0 && r.bottom>0 && r.right>0 && r.top<innerHeight && r.left<innerWidth;
+        };
+        const sample=()=>requestAnimationFrame(()=>{
           if(!visible())return;
           window.__perfFeedback(performance.timeOrigin+performance.now(),false);
           requestAnimationFrame(()=>{if(visible())window.__perfFeedback(performance.timeOrigin+performance.now(),true);});
-        })).observe(status,{childList:true,subtree:true,characterData:true});
-      },{once:true});
+        });
+        new MutationObserver(sample).observe(status,{childList:true,subtree:true,characterData:true});
+        if(status.textContent.trim())sample();
+      });
+      findStatus.observe(document,{childList:true,subtree:true});
     }`,
     });
   }
