@@ -55,4 +55,22 @@ python3 scripts/review-update-cache/review_completion_order.py --operator-dir /V
 
 `review_pending_deep.py` is the focused corrective acceptance for a pending item link and later popup dismissal. `review_completion_order.py` commits two unique names under two durable intents, delivers the newer completion first and proves convergence to the highest committed revision with complete hash-verified bodies. It also repeats the older completed notification without another business write. This is hosted proof of supported completion delivery order; arbitrary old prepared-body installation/CAS is covered by the separate local workerd runtime tests.
 
-These hosted cases completed successfully, including the final pending-link correction and reversed completion case on Worker `320ac696-bef1-4f30-99ca-69f58f50e1a8`. The leased fixture's post-normal values were restored, reviewer rows/manifests removed, browser contexts closed, and publication jobs cleared before release. Observed local Cloudflare header colo was `SEA`; no global location or purge claim follows from it. Actual Google sign-in, second-location and final cold-resource evidence remain separate owner checks.
+These hosted cases completed successfully, including the pending-link correction and reversed completion case on Worker `320ac696-bef1-4f30-99ca-69f58f50e1a8`. The leased fixture's post-normal values were restored, reviewer rows/manifests removed, browser contexts closed, and publication jobs cleared before release. Observed local Cloudflare header colo was `SEA`; no global location or purge claim follows from it. Actual Google sign-in, second-location and final cold-resource evidence remain separate owner checks.
+
+For a separately reserved, anonymous tile-only corrective check after the freshness fixture has been removed:
+
+```sh
+node scripts/review-update-cache/tile-smoke.mjs /Volumes/FairbanksMigration/update-cache <selected-worker-deployment-uuid>
+```
+
+This checks the canonical hosted worker bytes against the local built bundle, uses the existing performance sampler's seven-marker/interactive-map/decoded-six-of-nine-tile criterion, and separates navigation cancellations from native fetch failures by phase. It inspects native service-worker fetch mode, redirect, credentials, opaque response type and fixed rejection/status categories without recording URLs or credentials. It uses ordinary controlled navigation and offline retained-image decode without attributing the successful decode to a particular cache layer. CacheStorage privacy, current-pointer `no-store`, anonymous private-database opens and outgoing tile credential headers are checked in a fresh encrypted profile. It does not use auth sessions, SQL fixtures or provider APIs. Every attempt, including observer stops, remains in the sanitized evidence. All contexts/profile files are removed before release.
+
+The cache classifier in `cache-scan.mjs` follows the actual worker's approved edge and Next code, exact neutral workspace metadata, explicitly prepared public documents, and public tile request keys. It inspects neither opaque response URLs nor opaque headers, and emits fixed rejection categories rather than record paths. Its pure local fixture accepts nine legitimate entries and rejects ten forbidden cases:
+
+```sh
+node scripts/review-update-cache/cache-scan-fixture.mjs
+```
+
+The hosted page intentionally allows tile hosts only in `img-src`, with `connect-src` confined to the site and its WebSocket. A JavaScript `fetch(tile)` probe therefore cannot establish hosted offline behavior under that policy. The hosted check uses the real image path and leaves the explicit `cache: no-store` opaque-fetch proof to the separate hermetic TLS/service-worker fixture; it does not bypass or relax the deployed CSP.
+
+The final ordinary image/privacy check passed on Worker `bf5ffc00-1526-4c58-9eeb-5d3960a11063`: seven current markers, nine-of-nine decoded viewport coverage on the controlled cached revisit, 24 actual opaque tile entries, successful offline image decode, and no forbidden cached entries, private database opens or tile credential headers. Fourteen offline-phase `ERR_ABORTED` request cancellations are recorded separately from zero genuine fetch failures. The subsequent profile shutdown returned `ENOTEMPTY`; exact owned cleanup completed and all clients were confirmed closed at `2026-11-28T21:24:30.129922Z`. Functional acceptance and cleanup are separate evidence phases; the script now reports those phases separately and retries transient recursive profile removal. No hosted rerun of that cleanup-only harness change is claimed.
