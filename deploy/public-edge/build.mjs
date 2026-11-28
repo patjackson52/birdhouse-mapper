@@ -1,5 +1,6 @@
 import { build } from "esbuild";
-import { mkdir, writeFile, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL(".", import.meta.url));
@@ -12,8 +13,11 @@ const result = await build({
     map: "src/map.mts",
     intent: "src/intent.mts",
     site: "src/site.css",
+    offline: "offline/client.mts",
+    workspace: "offline/workspace.css",
   },
   outdir,
+  tsconfig: resolve(root, "../../tsconfig.json"),
   bundle: true,
   format: "esm",
   minify: true,
@@ -29,7 +33,16 @@ const assets = Object.fromEntries(
     "/_edge/static/" + basename(name),
   ]),
 );
+const source = await readFile(resolve(root, "src/navigation-gate.js"), "utf8");
+const gate = {
+  source,
+  hash: "sha256-" + createHash("sha256").update(source).digest("base64"),
+};
 await writeFile(
   resolve(root, "dist/manifest.mts"),
-  "export const assets = " + JSON.stringify(assets) + " as const;\n",
+  "export const assets = " +
+    JSON.stringify(assets) +
+    " as const;\nexport const navigationGate = " +
+    JSON.stringify(gate) +
+    " as const;\n",
 );

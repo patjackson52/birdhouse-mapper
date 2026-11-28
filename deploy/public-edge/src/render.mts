@@ -1,4 +1,4 @@
-import { assets } from "../dist/manifest.mts";
+import { assets, navigationGate } from "../dist/manifest.mts";
 import type { Component, Snapshot } from "./snapshot.mts";
 
 const escape = (value: string) =>
@@ -70,9 +70,9 @@ export function render(data: Snapshot, isMap: boolean) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#243b2a"><title>${escape(isMap ? "Map · " + brand : landing.title)}</title>
     <link rel="icon" type="image/svg+xml" href="${faviconURL}"><link rel="stylesheet" href="${assets.site}">${isMap ? `<link rel="modulepreload" href="${assets.map}"><link rel="preconnect" href="https://tile.openstreetmap.org">` : ""}
-    </head><body>${landing.announcement ? `<div class="announce">${escape(landing.announcement)}</div>` : ""}
+    <script>${navigationGate.source}</script></head><body><div class="wake" id="wake-status" role="status"></div>${landing.announcement ? `<div class="announce">${escape(landing.announcement)}</div>` : ""}
     <header class="frame mast"><a class="identity" href="/">${image(landing.logoMediaId, "", approved)}${escape(brand)}</a><nav aria-label="Main navigation" data-perf-nav>
     ${link("Home", "/")}${link("Map", "/map")}${!isMap ? link("Full site", "/?full=1") : ""}${link("Sign in", "/login")}</nav></header>${body}
     ${landing.footer ? `<footer><div class="frame">${escape(landing.footer)}</div></footer>` : ""}
-    <div class="wake" id="wake-status" role="status"></div><script type="module" src="${assets.intent}"></script></body></html>`;
+    <script type="module" src="${assets.intent}"></script></body></html>`;
 }

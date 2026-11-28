@@ -372,3 +372,53 @@ test("only an exact setup flag can re-enter published landing and map without a 
   }
   assert.equal(relays, 10);
 });
+
+test("offline preparation routes use only neutral code, and the HEAD click handler is CSP-hashed", async () => {
+  const { createHash } = await import("node:crypto");
+  const { assets } = await import("../dist/manifest.mts");
+  const e = env();
+  e.DB.seed(input());
+  const landing = await dispatch(req("/"), e, context),
+    html = await landing.text();
+  const inline = html.match(
+    /<head>[\s\S]*?<script>([\s\S]*?)<\/script><\/head>/,
+  )?.[1];
+  assert.ok(inline);
+  const hash = createHash("sha256").update(inline).digest("base64");
+  assert.match(
+    landing.headers.get("content-security-policy"),
+    new RegExp("script-src[^;]+sha256-"),
+  );
+  assert.ok(
+    landing.headers
+      .get("content-security-policy")
+      .includes("'sha256-" + hash + "'"),
+  );
+  assert.ok(
+    !landing.headers
+      .get("content-security-policy")
+      .match(/script-src[^;]*unsafe-inline/),
+  );
+  assert.ok(html.indexOf('id="wake-status"') < html.indexOf('href="/login"'));
+  const local = { PUBLIC_HOST: "local.invalid" };
+  const response = await dispatch(
+    req("/_edge/offline/shell", { headers: { cookie: "fixture=secret" } }),
+    local,
+    context,
+  );
+  assert.equal(response.headers.get("x-offline-script"), assets.offline);
+  assert.equal(response.headers.get("x-offline-style"), assets.workspace);
+  const shell = await response.text();
+  assert.doesNotMatch(shell, /fixture|Published preserve|private/);
+  assert.match(shell, /id="workspace" hidden/);
+  assert.equal(
+    (
+      await dispatch(
+        req("/_edge/offline/ping", { method: "HEAD" }),
+        local,
+        context,
+      )
+    ).status,
+    204,
+  );
+});

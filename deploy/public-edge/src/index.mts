@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { neon } from "@neondatabase/serverless";
 import { relay } from "../../pages/site/_worker.js";
-import { assets } from "../dist/manifest.mts";
+import { assets, navigationGate } from "../dist/manifest.mts";
 import {
   claimWarm,
   currentSnapshot,
@@ -12,6 +12,7 @@ import {
 import { opaque, uuid } from "./snapshot.mts";
 import { readWebp } from "./media.mts";
 import { logScan } from "./qr.mts";
+import { offlineShell } from "../offline/shell.mts";
 import { faviconSVG, render } from "./render.mts";
 
 const headers = {
@@ -196,6 +197,15 @@ export async function dispatch(
   if (url.protocol !== "https:" || url.host !== env.PUBLIC_HOST)
     return result(404);
   if (
+    (path === "/_edge/offline/shell" || path === "/_edge/offline/ping") &&
+    !url.search &&
+    (req.method === "GET" || req.method === "HEAD")
+  ) {
+    return path.endsWith("/ping")
+      ? result(204, null, { "x-offline-shell": "1" })
+      : offlineShell(assets.offline, assets.workspace, req.method);
+  }
+  if (
     path === "/favicon.ico" &&
     (req.method === "GET" || req.method === "HEAD")
   ) {
@@ -369,7 +379,9 @@ export async function dispatch(
   return result(200, req.method === "HEAD" ? null : render(data, isMap), {
     "content-type": "text/html; charset=utf-8",
     "content-security-policy":
-      "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      "default-src 'none'; script-src 'self' '" +
+      navigationGate.hash +
+      "'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   });
 }
 export default {

@@ -143,6 +143,7 @@ try {
   );
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
   let outside = 0,
     warmRequests = 0;
   await page.route("**/*", async (route) => {
@@ -196,6 +197,83 @@ try {
   );
   assert.equal(await page.locator(".leaflet-marker-icon svg").count(), 1);
   assert.equal(outside, 0);
+  // A real user can activate a visible link before the deferred intent module
+  // arrives. Hold both that module and the downstream login document.
+  const urgent = await browser.newPage();
+  urgent.setDefaultTimeout(8000);
+  let accept, finish, reportPaint;
+  const painted = new Promise((resolve) => {
+    reportPaint = resolve;
+  });
+  await urgent.exposeFunction("fixtureStatusPainted", reportPaint);
+  await urgent.addInitScript(() => {
+    new MutationObserver(() => {
+      const status = document.getElementById("wake-status");
+      if (!status?.textContent) return;
+      requestAnimationFrame(() => {
+        const rect = status.getBoundingClientRect();
+        if (
+          rect.width &&
+          rect.height &&
+          getComputedStyle(status).visibility === "visible"
+        )
+          void window.fixtureStatusPainted(status.innerText);
+      });
+    }).observe(document, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  });
+  const started = new Promise((resolve) => {
+    accept = resolve;
+  });
+  const held = new Promise((resolve) => {
+    finish = resolve;
+  });
+  await urgent.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.host !== fixtureHost) return route.abort();
+    if (url.pathname === assets.intent) {
+      await held;
+      return route.abort();
+    }
+    if (url.pathname === "/login") {
+      accept();
+      await held;
+      return route.fulfill({
+        contentType: "text/html",
+        body: "<h1>Sign in fixture</h1>",
+      });
+    }
+    const reply = await mf.dispatchFetch(url.href, {
+      headers: route.request().headers(),
+    });
+    return route.fulfill({
+      status: reply.status,
+      headers: Object.fromEntries(reply.headers),
+      body: Buffer.from(await reply.arrayBuffer()),
+    });
+  });
+  try {
+    await urgent.goto("https://" + fixtureHost + "/", { waitUntil: "commit" });
+    const click = urgent
+      .getByRole("link", { name: "Sign in", exact: true })
+      .click({ noWaitAfter: true });
+    await Promise.race([
+      Promise.all([started, painted]),
+      urgent.waitForTimeout(5000).then(() => {
+        throw Error("Immediate sign-in did not navigate");
+      }),
+    ]);
+    assert.match(await painted, /Opening the workspace/);
+    finish();
+    await click;
+    await urgent.getByRole("heading", { name: "Sign in fixture" }).waitFor();
+  } finally {
+    finish();
+    await urgent.close();
+  }
   const res = await mf.dispatchFetch(
     "https://" + fixtureHost + "/_edge/fence",
     {
