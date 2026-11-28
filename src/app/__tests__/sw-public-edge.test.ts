@@ -29,6 +29,7 @@ vi.mock("serwist", () => ({
   },
   NetworkOnly: class NetworkOnly { constructor(public options?: object) {} },
   CacheFirst: class {},
+  CacheableResponsePlugin: class {},
   NetworkFirst: class {},
   StaleWhileRevalidate: class {},
   ExpirationPlugin: class {},

@@ -2,7 +2,7 @@ import { offlineShell } from '../lib/offline/workspace-shell';
 import { isExperimentalOrigin } from '../lib/experimental-sites';
 import { defaultCache } from '@serwist/next/worker';
 import type { PrecacheEntry, SerwistGlobalConfig } from 'serwist';
-import { Serwist, CacheFirst, ExpirationPlugin, NetworkFirst, NetworkOnly, StaleWhileRevalidate } from 'serwist';
+import { Serwist, CacheFirst, CacheableResponsePlugin, ExpirationPlugin, NetworkFirst, NetworkOnly, StaleWhileRevalidate } from 'serwist';
 
 declare global {
   interface WorkerGlobalScope extends SerwistGlobalConfig {
@@ -275,6 +275,7 @@ const serwist = new Serwist({
         // without an actual redirect. Keep credentials omitted for public tiles.
         ...(experiment && {fetchOptions: {credentials: 'omit' as const, redirect: 'follow' as const}}),
         plugins: [
+          ...(experiment ? [new CacheableResponsePlugin({statuses:[0,200]})] : []),
           new ExpirationPlugin({
             maxEntries: 30000,
             maxAgeSeconds: 60 * 60 * 24 * 30,

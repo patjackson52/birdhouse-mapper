@@ -267,11 +267,22 @@ try {
     image.src=src;document.body.append(image);
   }),tileUrl);
   const firstTile = await loadTile(); assert.equal(firstTile.loaded,true); assert.ok(firstTile.width>0);
-  await page.waitForFunction(async src => (await (await caches.open('map-tiles')).match(src))?.type==='opaque',tileUrl);
+  let opaqueStored=false;
+  for(let attempt=0;attempt<50;attempt++){
+    opaqueStored=await page.evaluate(async src => (await (await caches.open('map-tiles')).match(src))?.type==='opaque',tileUrl);
+    if(opaqueStored)break;
+    await page.waitForTimeout(20);
+  }
+  assert.equal(opaqueStored,true);
   assert.equal(tileRequests,1); assert.equal(tileCookies,0);
   await page.goto(origin+'/setup-fixture?tile-revisit=1');
   await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
   await context.setOffline(true);
+  const offlineTile=await page.evaluate(async src=>{
+    try{const response=await fetch(src,{mode:'no-cors',cache:'no-store'});return {type:response.type,status:response.status};}
+    catch{return {type:'network-error',status:null};}
+  },tileUrl);
+  assert.deepEqual(offlineTile,{type:'opaque',status:0});
   const secondTile = await loadTile(); assert.equal(secondTile.loaded,true); assert.ok(secondTile.width>0);
   assert.equal(tileRequests,1); assert.equal(tileCookies,0);
   await context.setOffline(false);
