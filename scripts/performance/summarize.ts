@@ -2,6 +2,7 @@ import readline from 'node:readline';
 
 interface Row {
   target: string;
+  series?: string;
   databaseMinCU?: number;
   databaseMaxCU?: number;
   projectionVersion?: string;
@@ -34,6 +35,7 @@ async function main() {
     if (!line.trim()) continue;
     const r = JSON.parse(line) as Row,
       parts = [r.target, r.profile, r.scenario, r.infra, r.cache, r.chromium];
+    if (r.series) parts.push('series-' + r.series);
     if (r.databaseMinCU !== undefined && r.databaseMaxCU !== undefined)
       parts.push('cu-' + r.databaseMinCU + '-' + r.databaseMaxCU);
     if (r.projectionVersion) parts.push('sql-' + r.projectionVersion);

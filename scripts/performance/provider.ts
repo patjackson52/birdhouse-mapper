@@ -3,17 +3,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { assertProviderScope, assertResolvedUpdateBranch } from './target-guards';
 
 type Role = 'web' | 'api';
 type Target = { service: string; revision: string; ingress?: string };
 type Config = {
-  target: 'migration' | 'experiment';
+  target: 'migration' | 'experiment' | 'update-cache';
   project: string;
   region: string;
   web: Target;
   api: Target;
   neonProject: string;
   neonBranch: string;
+  neonBranchName?: string;
   expectedMinCU?: number;
   expectedMaxCU?: number;
   sinceUtc: string;
@@ -135,6 +137,11 @@ async function logs(c: Config, token: string, end: string, filter: string) {
   return entries;
 }
 async function database(c: Config) {
+  if (c.target === 'update-cache') {
+    const branch: unknown = JSON.parse(execFileSync('neonctl', ['branches', 'get', c.neonBranch,
+      '--project-id', c.neonProject, '--output', 'json', '--no-analytics'], args));
+    assertResolvedUpdateBranch(branch, c.neonBranch);
+  }
   let tokens = [process.env.NEON_API_KEY].filter((v): v is string => !!v);
   if (!tokens.length) {
     const cf = path.join(os.homedir(), '.config/neonctl/credentials.json');
@@ -198,12 +205,13 @@ async function database(c: Config) {
 async function main() {
   const c = JSON.parse(fs.readFileSync(process.env.PERF_PROVIDER_FILE!, 'utf8')) as Config;
   if (
-    !['migration', 'experiment'].includes(c.target) ||
+    !['migration', 'experiment', 'update-cache'].includes(c.target) ||
     !Number.isInteger(c.trial) ||
     c.trial < 1 ||
     date(c.sinceUtc) >= Date.now()
   )
     throw Error('invalid window');
+  assertProviderScope(c);
   for (const name of [
     c.project,
     c.region,
@@ -347,6 +355,7 @@ async function main() {
   console.log(
     JSON.stringify({
       target: c.target,
+      ...(c.target === 'update-cache' ? { branchNameVerified: true } : {}),
       trial: c.trial,
       observedAtUtc: new Date().toISOString(),
       queryWindowEndUtc: end,

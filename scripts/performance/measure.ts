@@ -4,6 +4,7 @@ import { chromium, devices, type BrowserContext, type Cookie, type Page } from '
 import ts from 'typescript';
 import { PageNetwork } from './network';
 import { retainedRefresh } from './retained-session';
+import { assertBrowserScope, blockedHostPatterns, type MeasurementSeries, type PerformanceTarget } from './target-guards';
 
 const scenarios = [
   'landing',
@@ -22,7 +23,8 @@ const scenarios = [
 ] as const;
 type Scenario = (typeof scenarios)[number];
 type Config = {
-  target: 'fixture' | 'production' | 'migration' | 'experiment';
+  target: PerformanceTarget;
+  series?: MeasurementSeries;
   minCU?: number;
   maxCU?: number;
   projectionVersion?: 'original' | 'deduplicated';
@@ -57,7 +59,7 @@ function configuration(): Config {
   if (!filename) throw Error('configuration');
   const c = JSON.parse(fs.readFileSync(filename, 'utf8')) as Config;
   if (
-    !['production', 'migration', 'experiment', 'fixture'].includes(c.target) ||
+    !['production', 'migration', 'experiment', 'fixture', 'update-cache'].includes(c.target) ||
     !scenarios.includes(scenario) ||
     !['desktop', 'mobile4g'].includes(profile) ||
     !['warm', 'cold', 'app-cold-db-active', 'primer'].includes(options.infra) ||
@@ -76,6 +78,7 @@ function configuration(): Config {
     throw Error('profile or diagnostics');
   const u = new URL(c.origin);
   if (u.origin !== c.origin || u.username || u.password) throw Error('origin');
+  assertBrowserScope(c, scenario);
   const production = ['fairbankseagle.org', 'www.fairbankseagle.org'].includes(u.hostname);
   if (
     production !== (c.target === 'production') ||
@@ -123,7 +126,10 @@ function coldProof(config: Config) {
   const measured = Date.parse(p.observedAtUtc);
   if (
     p.target !== config.target ||
-    (config.target === 'experiment' && (p.databaseMinCU !== config.minCU || p.databaseMaxCU !== config.maxCU)) ||
+    (config.target === 'update-cache' && (p.branchNameVerified !== true ||
+      !p.routes?.web?.revision?.startsWith('fairbanks-cache-') ||
+      !p.routes?.api?.revision?.startsWith('fairbanks-compat-cache-'))) ||
+    (['experiment', 'update-cache'].includes(config.target) && (p.databaseMinCU !== config.minCU || p.databaseMaxCU !== config.maxCU)) ||
     p.trial !== Number(options.trial) ||
     p.appActive !== 0 ||
     p.appIdle !== 0 ||
@@ -175,22 +181,7 @@ const hero =
   '[data-perf-visual],main [style*="background-image"],main section[class*="hero"] img,main img[fetchpriority="high"]';
 
 function blockedPatterns(c: Config) {
-  const source =
-    c.target === 'production'
-      ? []
-      : ['fairbankseagle.org', '*.fairbankseagle.org', '*.supabase.co', '*.vercel.app'];
-  const former =
-    c.target === 'experiment'
-      ? [
-          'fairbanks-eagle-staging.pages.dev',
-          '*.fairbanks-eagle-staging.pages.dev',
-          '*fairbanks-compat-staging-*.run.app',
-          '*fairbanks-stage-*.run.app',
-        ]
-      : [];
-  const patterns = [...source, ...former, ...(c.additionalBlockedHosts || [])];
-  if (patterns.some((p) => !/^[a-z0-9.*-]+$/.test(p))) throw Error('invalid hostname pattern');
-  return patterns;
+  return blockedHostPatterns(c.target, c.additionalBlockedHosts);
 }
 function forbiddenDependency(raw: string, patterns: RegExp[]) {
   try {
@@ -411,7 +402,7 @@ async function runScenario(instance: Awaited<ReturnType<typeof contextFor>>, c: 
   await wait(Math.max(0, end + 2000 - Date.now()));
   const forbiddenRequests = instance.forbiddenTimes.filter((t) => t >= start && t <= Date.now()).length;
   const forbiddenImageRefs =
-    c.target !== 'experiment'
+    !['experiment', 'update-cache'].includes(c.target)
       ? 0
       : await page.evaluate<number>(`(()=>{
     const rules=${JSON.stringify(instance.matchers.map((r) => r.source))}.map(s=>new RegExp(s,'i'));
@@ -472,7 +463,8 @@ async function main() {
           const base = {
             schema: 1,
             target: c.target,
-            ...(c.target === 'experiment'
+            ...(c.series ? { series: c.series } : {}),
+            ...(['experiment', 'update-cache'].includes(c.target)
               ? { databaseMinCU: c.minCU, databaseMaxCU: c.maxCU, projectionVersion: c.projectionVersion }
               : {}),
             profile,

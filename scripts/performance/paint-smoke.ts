@@ -79,7 +79,7 @@ async function main() {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fieldmapper-paint-fixture-'));
     try {
       const conf = path.join(dir, 'input.json');
-      fs.writeFileSync(conf, JSON.stringify({ target: 'fixture', origin, expectedMarkers: 7,
+      fs.writeFileSync(conf, JSON.stringify({ target: 'fixture', origin, expectedMarkers: 7, series: 'update-cache-baseline',
         headlineSelector: 'h1', visualSelector: '#hero', mapNavSelector: 'a[href="/map"]' }), { mode: 0o600 });
       const child = spawn(process.execPath, ['--import', 'tsx', path.join(__dirname, 'measure.ts'),
         'scenario=landing', 'profile=desktop', 'infra=primer', 'runs=1', 'pair=no',
@@ -97,6 +97,7 @@ async function main() {
       assert.equal(row.visualCriterion, 'lcp-paint-v1');
       assert.equal(row.sampleRole, 'primer');
       assert.equal(row.infra, 'primer');
+      assert.equal(row.series, 'update-cache-baseline');
       assert.deepEqual(row.visualPaint, { supported: true, matchedPrimary: true, positiveRenderTime: true });
       assert.ok(!output.includes(origin) && !output.includes('Local visual fixture') && !output.includes('hero.png'));
       console.log('CLI paint-method/primer labels and aggregate privacy check passed');
