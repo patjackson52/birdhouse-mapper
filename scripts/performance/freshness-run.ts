@@ -34,8 +34,7 @@ async function main() {
       await client.goto('/map');await client.arm(expected());
       if((await client.wait(c.timeoutMs)).timedOut)throw Error('initial fixture readiness failed');
     }
-    const socketsDeadline=now()+c.timeoutMs;
-    while((await connected.reading()).openSockets<2){if(now()>socketsDeadline)throw Error('connected sockets unavailable');await delay(25);}
+    await connected.settledSockets(c.timeoutMs);await reconnecting.settledSockets(c.timeoutMs);
     // Verify exact own-row identity before any write. This read may warm the new staging database.
     const own=new URL('/rest/v1/items',c.apiOrigin);
     own.search=new URLSearchParams({id:'eq.'+c.marker.id,property_id:'eq.'+c.propertyId,org_id:'eq.'+c.orgId}).toString();
@@ -50,6 +49,7 @@ async function main() {
       const nextNames=names.map(v=>v===marker.name?plan.expected.name:v);
       const nextMarkers=markers.map(m=>m.id===marker.id?plan.expected:m);
       const next={marker:plan.expected,markerNames:nextNames,markers:nextMarkers};
+      await connected!.settledSockets(c.timeoutMs);
       await connected!.calibrate();await reconnecting!.calibrate();
       await connected!.arm(next,true,true);await reconnecting!.arm(next,true);
       const offlineSent=now();await reconnecting!.offline();

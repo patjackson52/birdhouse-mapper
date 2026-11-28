@@ -10,7 +10,8 @@ import { blockedHostPatterns } from './target-guards';
 export type ExpectedMarker = { id: string; name: string; status: string; latitude: number; longitude: number };
 export type PreparedExpected = { marker?: ExpectedMarker; markerNames?: string[]; markers?: ExpectedMarker[]; headline?: string };
 export type PreparedReading = { checks: ClientChecks; ready: boolean; visibleAt: number | null;
-  currentResponses: number; applicationEvents: number; socketMessages: number; openSockets: number; notificationObserved: boolean; withdrawn: boolean };
+  currentResponses: number; pendingCurrentRequests: number; applicationEvents: number; socketMessages: number;
+  openSockets: number; handshakenSockets: number; notificationObserved: boolean; withdrawn: boolean };
 export type Probe = { arm: (expected: PreparedExpected, requireNew?: boolean, requireNotification?: boolean) => void;
   network: (pointer: unknown, ok: boolean) => void; read: () => PreparedReading; disconnect: () => void;
   receipt: (revision: string, stamp: number) => boolean };
@@ -55,23 +56,25 @@ export function installPreparedProbe(options: { property: string }) {
   const networks = new Map<string,Pointer>();
   const requestModes = new Map<string,Pointer>();
   const sockets = new Set<WebSocket>();
+  const handshaken=new WeakSet<WebSocket>();
   const visiblePointers=new Map<number,Pointer>();
   let current: Pointer|null=null, applied: Pointer|null=null, data: Data|null=null;
   let expected: PreparedExpected={}, baseRevision='', baseMessages=0, notificationRequired=false, contentVerified=false;
   let generation=0, applicationGeneration=0, pendingFrame=false, pendingPaint=false;
-  let visibleAt:number|null=null, checks=empty(), currentResponses=0, applicationEvents=0, socketMessages=0, withdrawn=false;
+  let visibleAt:number|null=null, checks=empty(), currentResponses=0, pendingCurrentRequests=0, applicationEvents=0, socketMessages=0, withdrawn=false;
   const rawFetch=window.fetch;
   window.fetch=function(input:RequestInfo|URL,init?:RequestInit) {
     const promise=rawFetch.call(this,input,init);
     try {
       const url=new URL(input instanceof Request?input.url:String(input),location.href);
       if(url.origin===location.origin && url.pathname==='/public/map/current.json') {
+        pendingCurrentRequests++;
         const noStore=(init?.cache??(input instanceof Request?input.cache:undefined))==='no-store';
         void promise.then(async response=>{
           if(!noStore || !response.ok || !response.headers.get('cache-control')?.includes('no-store'))return;
           const p=pointer(await response.clone().json());
           requestModes.set(p.manifest,p);current=p;currentResponses++;
-        }).catch(()=>{});
+        }).catch(()=>{}).finally(()=>{pendingCurrentRequests--;});
       }
     } catch { /* Invalid/unrelated requests cannot establish authority. */ }
     return promise;
@@ -83,7 +86,7 @@ export function installPreparedProbe(options: { property: string }) {
       const target=new URL(String(url),location.href);
       if(target.host===location.host&&['/public/site/events','/public/map/events'].includes(target.pathname)) {
         sockets.add(this);
-        this.addEventListener('message',()=>{socketMessages++;});
+        this.addEventListener('message',()=>{socketMessages++;handshaken.add(this);});
         this.addEventListener('close',()=>sockets.delete(this));
       }
     }
@@ -166,7 +169,10 @@ export function installPreparedProbe(options: { property: string }) {
     arm(next,requireNew=false,requireNotification=false){expected=next;baseRevision=requireNew?(current?.revision??''):'';baseMessages=socketMessages;notificationRequired=requireNotification;visibleAt=null;pendingPaint=false;checks=empty();generation++;},
     network(value,ok){try{const p=pointer(value);if(ok)networks.set(p.manifest,p);}catch{}},
     read(){sample();return {checks:{...checks},ready:visibleAt!==null&&Object.values(checks).every(Boolean),visibleAt,
-      currentResponses,applicationEvents,socketMessages,openSockets:Array.from(sockets).filter(s=>s.readyState===NativeSocket.OPEN).length,notificationObserved:socketMessages>baseMessages,withdrawn};},
+      currentResponses,pendingCurrentRequests,applicationEvents,socketMessages,
+      openSockets:Array.from(sockets).filter(s=>s.readyState===NativeSocket.OPEN).length,
+      handshakenSockets:Array.from(sockets).filter(s=>s.readyState===NativeSocket.OPEN&&handshaken.has(s)).length,
+      notificationObserved:socketMessages>baseMessages,withdrawn};},
     disconnect(){for(const socket of Array.from(sockets))socket.close(1000,'network unavailable');},
     receipt(revision,stamp){const p=visiblePointers.get(stamp);return !!p&&rev.test(revision)&&BigInt(p.revision)>=BigInt(revision);},
   };
@@ -254,6 +260,13 @@ export class PreparedClient {
     let reading:PreparedReading|null=null;
     while(now()<end) {reading=await this.reading();if(reading.ready)return {reading,timedOut:false};await new Promise(r=>setTimeout(r,20));}
     return {reading:reading??await this.reading(),timedOut:true};
+  }
+  async settledSockets(timeoutMs=30000) {
+    const deadline=now()+timeoutMs;
+    while(now()<deadline){const r=await this.reading();
+      if(r.ready&&r.openSockets===2&&r.handshakenSockets===2&&r.pendingCurrentRequests===0)return;
+      await new Promise(resolve=>setTimeout(resolve,25));}
+    throw Error('connected socket handshake did not settle');
   }
   async offline() {await this.context.setOffline(true);await this.page.evaluate(()=>{(window as unknown as {__perfPrepared:Probe}).__perfPrepared.disconnect();window.dispatchEvent(new Event('offline'));});}
   async online() {await this.context.setOffline(false);await this.page.evaluate(()=>window.dispatchEvent(new Event('online')));}
