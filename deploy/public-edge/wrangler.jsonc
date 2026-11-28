@@ -15,10 +15,12 @@
   },
   "vars": {
     "PUBLIC_HOST": "fairbanks-eagle-performance.patjackson52.workers.dev",
+    "COMPAT_API_URL": "https://fairbanks-compat-perf-89400879355.us-east1.run.app",
     "CLOUD_RUN_ORIGIN": "https://fairbanks-perf-89400879355.us-east1.run.app",
   },
   "secrets": {
     "required": [
+      "PUBLIC_ANON_KEY",
       "EDGE_DATABASE_URL",
       "EDGE_FENCE_SECRET",
       "PAGES_ORIGIN_SECRET",

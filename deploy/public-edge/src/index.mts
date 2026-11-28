@@ -2,9 +2,16 @@ import { timingSafeEqual } from "node:crypto";
 import { neon } from "@neondatabase/serverless";
 import { relay } from "../../pages/site/_worker.js";
 import { assets } from "../dist/manifest.mts";
-import { claimWarm, currentSnapshot, fence } from "./state.mts";
+import {
+  claimWarm,
+  currentSnapshot,
+  currentPublication,
+  stillPublished,
+  fence,
+} from "./state.mts";
 import { opaque, uuid } from "./snapshot.mts";
 import { readWebp } from "./media.mts";
+import { logScan } from "./qr.mts";
 import { render } from "./render.mts";
 
 const headers = {
@@ -161,10 +168,13 @@ async function serveNextAsset(
   }
   return response;
 }
-async function source(env: Env) {
-  const sql = neon(env.EDGE_DATABASE_URL, {
+function publisher(env: Env) {
+  return neon(env.EDGE_DATABASE_URL, {
     fetchOptions: { signal: AbortSignal.timeout(10000), cache: "no-store" },
   });
+}
+async function source(env: Env) {
+  const sql = publisher(env);
   const rows = await sql`SELECT edge.public_snapshot() AS snapshot`;
   if (rows.length !== 1 || !Object.hasOwn(rows[0], "snapshot"))
     throw new Error("Projection missing");
@@ -181,6 +191,27 @@ export async function dispatch(
     path = url.pathname;
   if (url.protocol !== "https:" || url.host !== env.PUBLIC_HOST)
     return result(404);
+  const qr = /^\/go\/([a-z0-9][a-z0-9-]{0,159})$/.exec(path);
+  if (qr && !url.search && !privateRequest(req)) {
+    const { snapshot, epoch } = await currentPublication(env.DB, () =>
+      source(env),
+    );
+    if (
+      !snapshot ||
+      (!snapshot.landing.published && !snapshot.property.mapAllowed)
+    )
+      return next(req, env);
+    const slug = qr[1];
+    const sql = publisher(env);
+    const rows = await sql`SELECT edge.public_redirect(${slug}) AS eligible`;
+    if (rows.length !== 1 || typeof rows[0].eligible !== "boolean")
+      throw new Error("Redirect authorization unavailable");
+    if (!rows[0].eligible) return next(req, env);
+    if (!(await stillPublished(env.DB, epoch))) return result(503);
+    if (req.method === "GET")
+      ctx.waitUntil(logScan(req, env, slug).catch(() => {}));
+    return result(302, null, { location: url.origin + "/" });
+  }
   const kind = nextAssetType(url);
   if (
     kind &&

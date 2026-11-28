@@ -69,7 +69,7 @@ test("private, queried, non-document and RSC routes keep exact Next path, redire
     ["/map", { headers: { rsc: "1" } }],
     ["/map", { headers: { authorization: "Bearer fixture" } }],
     ["/", { method: "POST", headers: { "next-action": "fixture" } }],
-    ["/go/fixture", {}],
+    ["/go/fixture?legacy=1", {}],
     ["/p/fixture", {}],
     ["/?preview=true", {}],
   ]) {

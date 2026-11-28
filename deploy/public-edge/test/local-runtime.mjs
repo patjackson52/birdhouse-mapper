@@ -5,6 +5,11 @@ import assert from "node:assert/strict";
 import { input, id, mediaId } from "./fixtures.mjs";
 import { assets } from "../dist/manifest.mts";
 const fixtureHost = "fixture.invalid";
+let scans = 0;
+let scanSeen;
+const firstScan = new Promise((resolve) => {
+  scanSeen = resolve;
+});
 const mf = new Miniflare(
   convertV4MiniflareOptions({
     cf: false,
@@ -14,7 +19,36 @@ const mf = new Miniflare(
     compatibilityDate: "2026-11-27",
     d1Databases: ["DB"],
     r2Buckets: ["MEDIA"],
-    outboundService: () => new Response("Outbound disabled", { status: 503 }),
+    outboundService: async (request) => {
+      const url = new URL(request.url);
+      if (url.hostname.endsWith(".neon.tech")) {
+        const { query, params } = await request.json();
+        if (
+          query === "SELECT edge.public_redirect($1) AS eligible" &&
+          params[0] === "fixture-kiosk"
+        )
+          return Response.json({
+            fields: [{ name: "eligible", dataTypeID: 16 }],
+            rows: [["t"]],
+          });
+      }
+      if (
+        url.origin === "https://api-fixture.run.app" &&
+        url.pathname === "/rest/v1/rpc/log_scan"
+      ) {
+        const payload = await request.json();
+        if (
+          request.method === "POST" &&
+          payload.slug_param === "fixture-kiosk" &&
+          /^[0-9a-f]{16}$/.test(payload.ip_hash_param)
+        ) {
+          scans++;
+          scanSeen();
+          return new Response(null, { status: 204 });
+        }
+      }
+      return new Response("Outbound disabled", { status: 503 });
+    },
     serviceBindings: {
       ASSETS: async (req) => {
         const file = new URL(req.url).pathname;
@@ -34,7 +68,9 @@ const mf = new Miniflare(
       CLOUD_RUN_ORIGIN: "https://fixture.run.app",
       EDGE_FENCE_SECRET: "F".repeat(40),
       PAGES_ORIGIN_SECRET: "P".repeat(40),
-      EDGE_DATABASE_URL: "postgresql://test:test@disabled.invalid/test",
+      EDGE_DATABASE_URL: "postgresql://test:test@fixture.neon.tech/test",
+      COMPAT_API_URL: "https://api-fixture.run.app",
+      PUBLIC_ANON_KEY: "fixture-anonymous",
     },
   }),
 );
@@ -58,6 +94,28 @@ try {
     (await mf.dispatchFetch("https://" + fixtureHost + "/map")).status,
     200,
   );
+  const qrUrl = "https://" + fixtureHost + "/go/fixture-kiosk";
+  const head = await mf.dispatchFetch(qrUrl, {
+    method: "HEAD",
+    redirect: "manual",
+  });
+  assert.equal(head.status, 302);
+  assert.equal(scans, 0);
+  const qr = await mf.dispatchFetch(qrUrl, { redirect: "manual" });
+  assert.equal(qr.status, 302);
+  assert.equal(qr.headers.get("location"), "https://" + fixtureHost + "/");
+  let timer;
+  try {
+    await Promise.race([
+      firstScan,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Error("Missing scan")), 5000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+  assert.equal(scans, 1);
   const assetUrl = "https://" + fixtureHost + "/_edge/asset/" + mediaId;
   const webp = Buffer.from(
     "UklGRjIAAABXRUJQVlA4ICYAAABQAQCdASoBAAEAAUAmJQBOgCgAAP7tBy+hXrL76bH69Utcm4AAAA==",

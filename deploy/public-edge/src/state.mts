@@ -45,13 +45,17 @@ function read(db: D1Database) {
     .first<State>();
 }
 
-export async function currentSnapshot(
+export async function currentPublication(
   db: D1Database,
   fetchProjection: () => Promise<unknown>,
-): Promise<Snapshot | null> {
+): Promise<{ snapshot: Snapshot | null; epoch: number }> {
   const state = await read(db);
   if (!state) throw new Error("Publication unavailable");
-  if (state.contents !== null) return project(JSON.parse(state.contents));
+  if (state.contents !== null)
+    return {
+      snapshot: project(JSON.parse(state.contents)),
+      epoch: state.epoch,
+    };
   // D1 supplied started before the source query, so SQL, validation and network
   // latency consume the same hard lease as a subsequent cache read.
   const data = project(await fetchProjection());
@@ -73,11 +77,31 @@ export async function currentSnapshot(
       state.started + 45000,
     )
     .first();
-  if (installed) return data;
+  if (installed) return { snapshot: data, epoch: state.epoch };
   // An independent refresh may have won. An invalidated/expired projection
   // must never escape even when the SQL or media request succeeds.
   const latest = await read(db);
   if (!latest || latest.contents === null)
     throw new Error("Publication changed");
-  return project(JSON.parse(latest.contents));
+  return {
+    snapshot: project(JSON.parse(latest.contents)),
+    epoch: latest.epoch,
+  };
+}
+
+export async function currentSnapshot(
+  db: D1Database,
+  fetchProjection: () => Promise<unknown>,
+) {
+  return (await currentPublication(db, fetchProjection)).snapshot;
+}
+
+export async function stillPublished(db: D1Database, epoch: number) {
+  return (
+    (await db
+      .withSession("first-primary")
+      .prepare(`SELECT id FROM publication WHERE id=1 AND epoch=? AND ${valid}`)
+      .bind(epoch)
+      .first()) !== null
+  );
 }
