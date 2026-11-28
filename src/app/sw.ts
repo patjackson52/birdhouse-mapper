@@ -271,7 +271,9 @@ const serwist = new Serwist({
       },
       handler: new CacheFirst({
         cacheName: 'map-tiles',
-        ...(experiment && {fetchOptions: {credentials: 'omit' as const, redirect: 'error' as const}}),
+        // Cross-origin image requests are no-cors; Fetch requires follow even
+        // without an actual redirect. Keep credentials omitted for public tiles.
+        ...(experiment && {fetchOptions: {credentials: 'omit' as const, redirect: 'follow' as const}}),
         plugins: [
           new ExpirationPlugin({
             maxEntries: 30000,

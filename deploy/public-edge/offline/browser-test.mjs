@@ -46,6 +46,9 @@ const rejectedCode = new Promise((resolve) => {
   rejectedStylesheet = resolve;
 });
 let navStatus = 200;
+let tileRequests = 0, tileCookies = 0;
+const tileUrl = 'https://tile.openstreetmap.org/1/0/0.png';
+const tileBytes = await readFile(join(repo, 'scripts/performance/fixtures/css-hero.png'));
 let ordinary = true,
   context,
   server;
@@ -66,7 +69,7 @@ try {
       "-subj",
       "/CN=" + host,
       "-addext",
-      "subjectAltName=DNS:" + host,
+      "subjectAltName=DNS:" + host + ',DNS:tile.openstreetmap.org',
       "-keyout",
       key,
       "-out",
@@ -127,6 +130,10 @@ try {
         res.writeHead(status, { "cache-control": "no-store", ...headers });
         res.end(req.method === "HEAD" ? null : body);
       };
+      if (req.headers.host === 'tile.openstreetmap.org' && url.pathname === '/1/0/0.png') {
+        tileRequests++; if (req.headers.cookie) tileCookies++;
+        return send(200, tileBytes, {'content-type':'image/png','cache-control':'public, max-age=3600'});
+      }
       if (url.pathname === "/sw.js")
         return send(200, sw, {
           "content-type": "text/javascript",
@@ -218,6 +225,7 @@ try {
           host +
           " 127.0.0.1:" +
           port +
+          ", MAP tile.openstreetmap.org 127.0.0.1:" + port +
           ", MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
         "--ignore-certificate-errors-spki-list=" + spki,
       ],
@@ -248,6 +256,25 @@ try {
     await navigator.serviceWorker.ready;
   });
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  // Real cross-origin no-cors images through the actual service worker. Browser
+  // Exercise real controlled no-cors images, then replace the document and
+  // revisit offline using the retained public tile bytes.
+  await context.addCookies([{url:'https://tile.openstreetmap.org',name:'fixture_provider_cookie',value:'not-for-tile-fetch',secure:true,sameSite:'None'}]);
+  const loadTile = () => page.evaluate(src => new Promise(resolve => {
+    const image=document.createElement('img');
+    image.onload=()=>{const width=image.naturalWidth;image.remove();resolve({loaded:true,width});};
+    image.onerror=()=>{image.remove();resolve({loaded:false,width:0});};
+    image.src=src;document.body.append(image);
+  }),tileUrl);
+  const firstTile = await loadTile(); assert.equal(firstTile.loaded,true); assert.ok(firstTile.width>0);
+  await page.waitForFunction(async src => (await (await caches.open('map-tiles')).match(src))?.type==='opaque',tileUrl);
+  assert.equal(tileRequests,1); assert.equal(tileCookies,0);
+  await page.goto(origin+'/setup-fixture?tile-revisit=1');
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  await context.setOffline(true);
+  const secondTile = await loadTile(); assert.equal(secondTile.loaded,true); assert.ok(secondTile.width>0);
+  assert.equal(tileRequests,1); assert.equal(tileCookies,0);
+  await context.setOffline(false);
   async function seed(subject, label, editable, count, ttl) {
     await selectActor(subject);
     const now = Date.now();
@@ -518,7 +545,7 @@ try {
     await page.getByText("Network denied fixture").waitFor();
   }
   console.log(
-    "Offline browser restart, seven markers, scoped edit, pending overlay, viewer isolation, logout, credential mismatch, expiry, code-only caches, failed asset upgrade, denied routes, 401/403/404/503 and reconnect passed.",
+    "Opaque cross-origin tile decode/offline revisit without cookies, offline browser restart, seven markers, scoped edit, pending overlay, viewer isolation, logout, credential mismatch, expiry, code-only caches, failed asset upgrade, denied routes, 401/403/404/503 and reconnect passed.",
   );
 } finally {
   await context?.close();
