@@ -36,6 +36,16 @@ The experimental Cloud Run configurations use the pinned images recorded in the 
 
 Export actual service configurations through the management CLI into the encrypted volume when reproducing the current deployment. They contain numeric Secret Manager references and the private scoped property identifier; do not commit the raw export. Rebuild Next with only the *public* isolated API URL/anonymous key, public site URL and public Google client ID as build inputs. Private secrets remain runtime references. `check-public-backend.mjs` rejects a source/production build target.
 
+`render_services.py` reproducibly converts the original `source-api-config.json` and `source-web-config.json` staging exports into separate experimental manifests. Its encrypted operator directory also contains `cloudflare.json` (`host`), `images.json` (pinned `api`/`web` experimental repository digests) and `inventory.json` (`property.id`). Inputs must be0600 files on the mounted encrypted volume. The renderer preserves container dependencies, CPU/memory and numeric shared secret versions, substitutes dedicated identities/secret names/origins/storage, and enforces min0/max2/request billing/startup boost. It performs no provider operation and prints no configuration values.
+
+```sh
+python3 deploy/public-bootstrap/render_services.py \
+  --operator-dir /Volumes/FairbanksMigration/performance \
+  --output-dir /Volumes/FairbanksMigration/performance/rendered
+```
+
+Review the encrypted manifests and use `gcloud run services replace <encrypted-manifest> --project birdhouse-mapper --region us-east1` only for the intended experimental service. Install its narrowly scoped secret/bucket IAM grants and workload-log exclusions first. Do not replace a retained service during a provider cold observation window.
+
 Before any workload deployment, install the exact service-name logging exclusion for request/stdout/stderr records; preserve lifecycle/system telemetry. Keep Auth SQL/audit output disabled, REST query logging disabled and Storage tracing/logging silent. The new private object bucket must enforce uniform access and public-access prevention. Never grant the experimental runtime access to the original object bucket.
 
 `/api/public-readiness` is anonymous, scoped and read-only. The Worker hides it from direct browser callers and uses it only for bounded visible intent. `/api/public-media` requires the internal publisher secret and guarded origin. It resolves eligible metadata under the separate encoder role, limits source bytes/pixels, orients and re-encodes without metadata, and caps each public WebP at96KiB. Missing/new images fail safely until encoding succeeds; a failed conversion can require an explicit retry. Image writes are accepted only for a currently authorized manifest ID. Previous R2 objects do not remain publicly reachable after their manifest membership disappears.
