@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "@playwright/test";
+import { seedLegacy, verifySW } from "./service-worker.mjs";
 
 const dir = process.argv[2];
 const input = JSON.parse(await readFile(join(dir, "config.json"), "utf8"));
@@ -48,11 +49,21 @@ try {
     headless: true, viewport: { width: 1200, height: 850 },
   });
   let sourceAttempts = 0;
+  const previous = (hostname) => /(^|\.)supabase\.co$|(^|\.)fairbankseagle\.org$|^fairbanks-eagle-staging\.pages\.dev$|^fairbanks-(?:compat-)?staging-[a-z0-9.-]+\.run\.app$/i.test(hostname);
+  const referencesPrevious = (u) => {
+    if (previous(u.hostname)) return true;
+    if (u.pathname === "/_next/image") {
+      try { return previous(new URL(u.searchParams.get("url"), u).hostname); } catch {}
+    }
+    return false;
+  };
+  context.on("request", (req) => { if (referencesPrevious(new URL(req.url()))) sourceAttempts++; });
   await context.route("**/*", async (route) => {
     const u = new URL(route.request().url());
+    if (referencesPrevious(u)) return route.abort();
     if (u.hostname === host || u.hostname === api || /(^|\.)(tile\.openstreetmap\.org|basemaps\.cartocdn\.com|arcgisonline\.com)$/.test(u.hostname))
       return route.continue();
-    if (/supabase\.co$|fairbankseagle\.org$|fairbanks-eagle-staging\.pages\.dev$/.test(u.hostname)) sourceAttempts++;
+
     return route.abort();
   });
   phase = "install_cookie";
@@ -65,10 +76,13 @@ try {
   const monitorUrl = origin + "/_edge/offline-review";
   await monitor.route(monitorUrl, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>Storage observer</title>" }));
   await monitor.goto(monitorUrl, { waitUntil: "domcontentloaded" });
+  if (input.sw) await seedLegacy(monitor, input);
+  let swStats;
   const editor = await context.newPage();
   phase = "full_map_sync";
   await editor.goto(origin + "/map?full=1", { waitUntil: "domcontentloaded", timeout: 65000 });
   await until(() => stored(monitor, "item"), 65000);
+  if (input.sw) swStats = await verifySW(context, monitor, input, until, (value) => { phase = value; });
   phase = "editor_ready";
   await editor.goto(origin + "/p/" + encodeURIComponent(input.slug) + "/edit/" + input.item, { waitUntil: "domcontentloaded" });
   await editor.locator("#name").waitFor({ state: "visible", timeout: 45000 });
@@ -96,7 +110,7 @@ try {
   await until(async () => !(await stored(monitor, "queue")));
   phase = "unexpected_source_traffic";
   if (sourceAttempts) throw new Error();
-  console.log(JSON.stringify({ offline: true }));
+  console.log(JSON.stringify({ offline: true, sw: swStats, prior_origin_requests: sourceAttempts }));
 } catch (err) {
   const detail = String(err);
   let reason = "";

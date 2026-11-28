@@ -262,13 +262,20 @@ SELECT json_agg(json_build_object('public',public,'bucket',bucket_id,'name',name
             files += 1
         return {"stored_checksums_matched": files, "private_signed_bytes_match": True, "anonymous_private_denied": True}
 
-    def offline(self):
+    def offline(self, sw=False):
         require(self.state and self.state["viewer"].get("removed"), "complete_role_tests_first")
         u = self.state["admin"]
-        st, raw, _ = self.call("POST", "/auth/v1/token?grant_type=password",
-                                body={"email": u["email"], "password": u["password"]})
-        require(st == 200, "editor_password_grant")
-        session = json.loads(raw)
+        if sw:
+            warm = json.loads((self.directory / "review-warm-admin-storage.json").read_text())
+            chunks = sorted(warm["cookies"], key=lambda c: c["name"])
+            require(all(c["domain"] == HOST for c in chunks), "warm_cookie_scope")
+            encoded = "".join(c["value"] for c in chunks).removeprefix("base64-")
+            session = json.loads(base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)))
+        else:
+            st, raw, _ = self.call("POST", "/auth/v1/token?grant_type=password",
+                                    body={"email": u["email"], "password": u["password"]})
+            require(st == 200, "editor_password_grant")
+            session = json.loads(raw)
         require(session["user"]["id"] == u["id"] and unpack(session["access_token"])["session_id"] !=
                 unpack(u["session"]["access_token"])["session_id"], "editor_separate_session")
         token = session["access_token"]
@@ -290,16 +297,24 @@ SELECT json_agg(json_build_object('public',public,'bucket',bucket_id,'name',name
                 scratch = Path(tmp)
                 self.write_browser_state(session, scratch / "session.json")
                 prop_slug = self.sql(f"SELECT slug FROM public.properties WHERE id='{scope}';")
-                atomic(scratch / "config.json", {"host": HOST, "api": API, "slug": prop_slug, "item": item,
-                      "expectedBefore": before, "expectedAfter": after})
+                config = {"host": HOST, "api": API, "slug": prop_slug, "item": item,
+                          "expectedBefore": before, "expectedAfter": after}
+                if sw:
+                    secondary = self.sql(f"SELECT k FROM public.properties p CROSS JOIN LATERAL jsonb_object_keys(p.puck_pages) k WHERE p.id='{scope}' AND k~'^/[a-z][a-z0-9-]*/?$' ORDER BY k LIMIT 1;")
+                    approved = self.sql("SELECT edge.public_snapshot()#>>'{media,0,id}';")
+                    require(re.fullmatch(r"/[a-z][a-z0-9-]*/?", secondary) and re.fullmatch("[a-f0-9]{64}", approved), "fixture_secondary_and_media")
+                    config["sw"] = {"secondary": secondary, "active": "/_edge/asset/" + approved,
+                                    "retired": "/_edge/asset/" + secrets.token_hex(32)}
+                atomic(scratch / "config.json", config)
                 result = subprocess.run(["node", str(Path(__file__).with_name("offline-browser.mjs")), tmp],
-                    capture_output=True, text=True, timeout=210, env={**os.environ, "TMPDIR": tmp})
+                    capture_output=True, text=True, timeout=300, env={**os.environ, "TMPDIR": tmp})
                 if result.returncode:
                     try:
                         phase = json.loads(result.stdout.strip().splitlines()[-1])["failed"]
                     except (ValueError, IndexError, KeyError):
                         phase = "browser_runtime"
                     require(False, phase if re.fullmatch("[a-z_]+", phase) else "browser_runtime")
+            stats = json.loads(result.stdout.strip().splitlines()[-1])
             st, data, _ = self.call("GET", route, token=token)
             require(st == 200 and json.loads(data) == [{"id": item, "name": after}], "offline_server_reconciled")
         finally:
@@ -308,7 +323,7 @@ SELECT json_agg(json_build_object('public',public,'bucket',bucket_id,'name',name
         require(self.markers() == cached, "offline_final_markers")
         return {"actual_offline_form_edit": True, "queue_survived_public_visit": True,
                 "anonymous_snapshot_ignored_local_private_state": True, "server_reconciled": True,
-                "original_markers": len(cached), "browser_closed": True}
+                "original_markers": len(cached), "browser_closed": True, **stats}
 
     def benchmarks(self, oauth_start, oauth_end):
         from datetime import datetime, timezone
@@ -452,11 +467,11 @@ if __name__ == "__main__":
         parser.add_argument("--operator-dir", required=True, type=Path)
         parser.add_argument("--oauth-start")
         parser.add_argument("--oauth-end")
-        parser.add_argument("step", choices=("prepare", "verify", "offline", "benchmarks", "finish"))
+        parser.add_argument("step", choices=("prepare", "verify", "offline", "sw", "benchmarks", "finish"))
         args = parser.parse_args()
         review = AuthReview(args.operator_dir)
         result = (review.benchmarks(args.oauth_start, args.oauth_end) if args.step == "benchmarks"
-                  else getattr(review, args.step)())
+                  else review.offline(sw=True) if args.step == "sw" else getattr(review, args.step)())
         print(json.dumps(result, sort_keys=True))
     except Exception as exc:
         print(json.dumps({"failed": str(exc) if isinstance(exc, ReviewError) else type(exc).__name__}))
