@@ -69,7 +69,11 @@ async function authorized(req: Request, secret: string) {
   );
   return timingSafeEqual(new Uint8Array(expected), new Uint8Array(actual));
 }
-function next(request: Request, env: Env) {
+function next(
+  request: Request,
+  env: Env,
+  observe?: (response: Response) => void,
+) {
   return relay(
     request,
     {
@@ -77,8 +81,85 @@ function next(request: Request, env: Env) {
       CLOUD_RUN_ORIGIN: env.CLOUD_RUN_ORIGIN,
       PAGES_ORIGIN_SECRET: env.PAGES_ORIGIN_SECRET,
     },
-    (url, init) => fetch(url, { ...init, signal: request.signal }),
+    async (url, init) => {
+      const response = await fetch(url, { ...init, signal: request.signal });
+      observe?.(response);
+      return response;
+    },
   );
+}
+// Next excludes /_next/static from tenant middleware. Only content-addressed
+// JS/CSS with the origin's explicit public immutable policy enter this cache.
+function nextAssetType(url: URL) {
+  if (url.search) return null;
+  if (/^\/_next\/static\/css\/[0-9a-f]{16,64}\.css$/.test(url.pathname))
+    return "css";
+  if (
+    /^\/_next\/static\/chunks\/(?:(?:[a-z0-9_@.()~-]|%5[bBdD])+\/)*(?:[a-z0-9_-]+-)?[a-f0-9]{16,64}\.js$/i.test(
+      url.pathname,
+    )
+  )
+    return "js";
+  return null;
+}
+async function serveNextAsset(
+  req: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  kind: "js" | "css",
+) {
+  const publicKey = new Request(req.url);
+  const cache = typeof caches === "undefined" ? undefined : caches.default;
+  const cached = await cache?.match(publicKey);
+  if (cached) return cached;
+  let policy = "";
+  const response = await next(publicKey, env, (upstream) => {
+    const headers = upstream.headers;
+    const type = headers
+      .get("content-type")
+      ?.split(";")[0]
+      .trim()
+      .toLowerCase();
+    const expected =
+      kind === "css"
+        ? type === "text/css"
+        : type === "application/javascript" || type === "text/javascript";
+    const directives = (headers.get("cache-control") ?? "")
+      .toLowerCase()
+      .split(",")
+      .map((s) => s.trim());
+    const privateCDN = [
+      "cdn-cache-control",
+      "cloudflare-cdn-cache-control",
+    ].some((h) => /no-store|private|no-cache/i.test(headers.get(h) ?? ""));
+    const vary = (headers.get("vary") ?? "")
+      .split(",")
+      .map((v) => v.trim().toLowerCase());
+    if (
+      upstream.status === 200 &&
+      expected &&
+      !headers.has("set-cookie") &&
+      !privateCDN &&
+      vary.every((v) => v === "" || v === "accept-encoding") &&
+      directives.includes("public") &&
+      directives.includes("immutable") &&
+      !directives.some((v) =>
+        /^(private|no-store|no-cache|s-maxage=0)(?:=|$)/.test(v),
+      ) &&
+      directives.some((v) => /^max-age=[1-9][0-9]*$/.test(v))
+    ) {
+      policy = directives.join(", ");
+    }
+  });
+  if (policy) {
+    response.headers.set("cache-control", policy);
+    response.headers.set("cdn-cache-control", policy);
+    response.headers.set("cloudflare-cdn-cache-control", policy);
+    response.headers.set("x-content-type-options", "nosniff");
+    if (cache)
+      ctx.waitUntil(cache.put(publicKey, response.clone()).catch(() => {}));
+  }
+  return response;
 }
 async function source(env: Env) {
   const sql = neon(env.EDGE_DATABASE_URL, {
@@ -100,6 +181,23 @@ export async function dispatch(
     path = url.pathname;
   if (url.protocol !== "https:" || url.host !== env.PUBLIC_HOST)
     return result(404);
+  const kind = nextAssetType(url);
+  if (
+    kind &&
+    req.method === "GET" &&
+    ![
+      "range",
+      "if-range",
+      "if-modified-since",
+      "if-none-match",
+      "if-match",
+      "if-unmodified-since",
+      "next-action",
+      "rsc",
+      "next-router-state-tree",
+    ].some((h) => req.headers.has(h))
+  )
+    return serveNextAsset(req, env, ctx, kind);
   if (path === "/_edge/fence") {
     if (
       req.method !== "POST" ||

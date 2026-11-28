@@ -2,6 +2,10 @@
 
 The Worker serves ordinary anonymous document reads at the exact experimental host’s `/` and `/map`. The latter uses Leaflet and the approved marker projection. The full map, printed QR codes, item links, preview, login, account, offline and Server Action requests use the Next relay. Hashed JS/CSS contain code-owned assets only. Dynamic documents and tenant image responses use browser and CDN `no-store`.
 
+An explicit Full site or Full map request preserves that choice for 30 minutes with a secure, host-only cookie. Snapshot-authored links allow only Home, Map, About and List. Other published links remain available through Full site. The Worker can share content-hashed Next JavaScript/CSS only when the origin returns HTTP 200, a matching MIME type, an explicit public immutable cache policy and no cookie or private variation. It fetches those files without visitor credentials.
+
+The experimental host's service worker forces fresh network checks for public landing/map/media, authentication, administration and protected API reads. Activation removes matching older cached responses while preserving editor IndexedDB, pending mutations and map tiles.
+
 ## Local verification
 
 Use Node 22.18+ and run these from this directory.

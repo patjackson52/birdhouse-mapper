@@ -188,3 +188,108 @@ test("unpublished landing falls back to permitted map, revoked map never renders
   assert.equal((await dispatch(req("/map"), e, context)).status, 404);
   assert.equal((await dispatch(req("/"), e, context)).status, 404);
 });
+
+test("snapshot link projection keeps only public same-origin page paths", async () => {
+  const { href } = await import("../src/snapshot.mts");
+  for (const value of ["/", "/map", "/about", "/list"])
+    assert.equal(href(value), value);
+  for (const value of [
+    "/preserve-news",
+    "/map?item=private",
+    "/signin",
+    "/org",
+    "/org/members",
+    "/account",
+    "/auth-token",
+    "/invite",
+    "/invite/secret",
+    "/storage",
+    "/signed-url",
+    "/private",
+    "/go/link",
+    "/map#id",
+    "//private.invalid",
+    "/%2fsigned",
+    "https://public.invalid/",
+  ])
+    assert.equal(href(value), "", value);
+});
+
+test("only explicit immutable content-hashed Next code may enter the shared cache, anonymously", async (t) => {
+  const e = env(),
+    path = "/_next/static/chunks/app/map/page-aabbccdd11223344.js";
+  let headers = {
+    "content-type": "text/javascript",
+    "cache-control": "public, max-age=31536000, immutable",
+  };
+  let calls = 0,
+    received;
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    calls++;
+    received = opts.headers;
+    return new Response("fixture", { headers });
+  });
+  const saved = new Map();
+  const cache = {
+    match: async (req) => saved.get(req.url)?.clone(),
+    put: async (req, res) => {
+      saved.set(req.url, res);
+    },
+  };
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  Object.defineProperty(globalThis, "caches", {
+    value: { default: cache },
+    configurable: true,
+  });
+  try {
+    const ctx = { waitUntil() {} };
+    let res = await dispatch(
+      req(path, {
+        headers: { cookie: "private=1", authorization: "Bearer private" },
+      }),
+      e,
+      ctx,
+    );
+    assert.match(res.headers.get("cache-control"), /immutable/);
+    assert.equal(received.has("cookie"), false);
+    assert.equal(received.has("authorization"), false);
+    res = await dispatch(req(path), e, ctx);
+    assert.equal(calls, 1);
+    assert.equal(await res.text(), "fixture");
+    saved.clear();
+    for (const extra of [
+      { "set-cookie": "private=1" },
+      { "cache-control": "private, no-store" },
+      { "content-type": "text/html" },
+      { vary: "Cookie" },
+      { "cdn-cache-control": "private, no-store" },
+    ]) {
+      headers = {
+        "content-type": "text/javascript",
+        "cache-control": "public, max-age=31536000, immutable",
+        ...extra,
+      };
+      const bad = await dispatch(req(path), e, ctx);
+      assert.match(bad.headers.get("cache-control"), /no-store/);
+      assert.equal(saved.size, 0);
+    }
+    headers = {
+      "content-type": "text/javascript",
+      "cache-control": "public, max-age=31536000, immutable",
+    };
+    for (const invalid of [
+      "/_next/static/chunks/app/map/page.js",
+      path + "?v=private",
+      "/_next/static/data/aabbccdd11223344.json",
+      "/_next/static/chunks/page-aabbccdd11223344.js.map",
+    ]) {
+      assert.match(
+        (await dispatch(req(invalid), e, ctx)).headers.get("cache-control"),
+        /no-store/,
+      );
+    }
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "caches", previous);
+    else delete globalThis.caches;
+  }
+});

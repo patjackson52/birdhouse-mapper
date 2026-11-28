@@ -38,15 +38,9 @@ function imageId(v: unknown) {
     throw new Error("Invalid asset");
   return v;
 }
+const publicPages = new Set(["/", "/map", "/about", "/list"]);
 export function href(raw: unknown) {
-  if (
-    typeof raw !== "string" ||
-    raw.length > 1024 ||
-    !/^\/(?!\/)[a-zA-Z0-9/_#?=&%.+-]*$/.test(raw) ||
-    raw.startsWith("/_edge")
-  )
-    return "";
-  return raw;
+  return typeof raw === "string" && publicPages.has(raw) ? raw : "";
 }
 function assetType(value: unknown) {
   if (

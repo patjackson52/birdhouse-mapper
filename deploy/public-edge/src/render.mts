@@ -68,7 +68,7 @@ export function render(data: Snapshot, isMap: boolean) {
     <link rel="stylesheet" href="${assets.site}">${isMap ? `<link rel="modulepreload" href="${assets.map}"><link rel="preconnect" href="https://tile.openstreetmap.org">` : ""}
     </head><body>${landing.announcement ? `<div class="announce">${escape(landing.announcement)}</div>` : ""}
     <header class="frame mast"><a class="identity" href="/">${image(landing.logoMediaId, "", approved)}${escape(brand)}</a><nav aria-label="Main navigation" data-perf-nav>
-    ${link("Home", "/")}${link("Map", "/map")}${link("Sign in", "/login")}</nav></header>${body}
+    ${link("Home", "/")}${link("Map", "/map")}${!isMap ? link("Full site", "/?full=1") : ""}${link("Sign in", "/login")}</nav></header>${body}
     ${landing.footer ? `<footer><div class="frame">${escape(landing.footer)}</div></footer>` : ""}
     <div class="wake" id="wake-status" role="status"></div><script type="module" src="${assets.intent}"></script></body></html>`;
 }
