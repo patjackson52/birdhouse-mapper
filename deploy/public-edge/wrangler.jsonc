@@ -32,13 +32,6 @@
     {"name":"PROPERTIES","class_name":"PropertyPublication"}
   ]},
   "migrations": [{"tag":"v1-publication","new_sqlite_classes":["SiteDirectory","PropertyPublication"]}],
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "fairbanks-edge-update-cache-baseline",
-      "database_id": "e7a9e2e6-c856-4753-82fa-9ddef43a8040",
-    },
-  ],
   "r2_buckets": [
     { "binding": "MEDIA", "bucket_name": "fairbanks-edge-update-cache-media" },
   ],
