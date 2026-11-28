@@ -149,3 +149,19 @@ The data/auth/permissions reviewer accepted the imported data, deployed authenti
 Direct entry to the item editor in an empty browser cache still requires a prior map visit to seed its local data. This is an existing source limitation established by code comparison; map-first editing passed. Authenticated row-authorized members retain the source's direct access to draft columns, while public config, pages, anonymous column grants and offline caches exclude private drafts. Mail is captured in the shared Mailtrap sandbox, not delivered externally; optional production mail/AI integrations and scheduled jobs were not enabled.
 
 The Neon branch has no expiry. Free compute suspends after idle activity; older inactive branches can be archived and automatically unarchived on access, adding latency. This rehearsal proves actual short-interval suspension and recovery, not permanent availability or a months-long delay. Visitors, crawlers and monitors count as workload and can keep compute active. The public anonymous/service JWTs require rotation before 27 November 2027. [Neon scale to zero](https://neon.com/docs/introduction/scale-to-zero) · [Automatic branch unarchiving](https://neon.com/docs/guides/branch-archiving) · [Cloud Run autoscaling](https://docs.cloud.google.com/run/docs/about-instance-autoscaling) · [Cloud Run ingress](https://docs.cloud.google.com/run/docs/securing/ingress)
+
+## Final completion audit
+
+A fresh anonymous browser after cleanup returned HTTP 200 for the public map with seven markers, twenty loaded tiles and zero page errors. The staging and live production manifests both returned 200; their name, short name, start URL, display mode and theme/background colors matched exactly. The post-cleanup map check was a reachability check, not another controlled performance sample. The production CNAME remained `cname.vercel-dns.com.`. Both services' final control-plane reads were public/Ready at 100% on the recorded revisions.
+
+| Required gate | Authoritative evidence |
+| --- | --- |
+| Correct isolated checkout and cloud destinations | Local `migration/cloudflare-neon`; pinned image digests, serving revisions, Pages project and Neon branch recorded above |
+| Read-only, consistent source import and spatial/auth parity | Full 51-table row comparison and three Auth projections; original UUID/provider identity checks; seven coordinates/four GeoJSON layers; native PostGIS check; no source mutation |
+| Ownership, visibility and bytes of every file | All 73 byte checksums and metadata compared twice; 24 policies matched; post-wake public/private/signed checks; anonymous and peer denial |
+| Public and admin use | Real deployed map, kiosk, seven deep links, Google/password/signup, refresh/logout, roles, marker edits and Server Action delete/undo |
+| Current public sleep and wake | Common literal zeros after restoring public ingress, natural Neon suspend, and instance/database starts strictly after the first public map request; first retained-session page passed |
+| Cleanup and independent acceptance | Exact-ID cleanup committed; final original counts and OAuth session independently verified; both reviewers accepted; all clients/observers stopped |
+| Production and privacy boundaries | Vercel CNAME preserved; Supabase source/read-only and Pro intact; ScoutTracker excluded; encrypted archive detached; credential scans clean |
+
+The rehearsal is complete. The report's stated source limitations, sandbox email, future key rotation and measured cold-start latency remain operational considerations rather than unfinished acceptance gates.
