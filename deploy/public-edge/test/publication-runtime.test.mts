@@ -107,13 +107,20 @@ it('recovers durable publication, misses and real hibernating sockets without a 
     const result=await mf.dispatchFetch(request.url(),{method:request.method(),headers:request.headers(),...request.postDataBuffer()?{body:request.postDataBuffer()}: {}});
     await route.fulfill({status:result.status,headers:Object.fromEntries(result.headers),body:Buffer.from(await result.arrayBuffer())});
    });
-   const response=await page.goto(origin+'/map');expect(response!.status()).toBe(503);
+   const response=await page.goto(origin+'/map?item='+snapshot.markers[0].id);expect(response!.status()).toBe(503);
    await page.waitForFunction(()=>document.documentElement.dataset.publicState==='updating');
    await call('/_edge/fence',pendingNonce,'end');
    await page.waitForFunction(()=>document.documentElement.dataset.publicVerified==='true');
    expect(await page.locator('.leaflet-marker-icon').count()).toBe(1);
    expect(await page.locator('.leaflet-marker-icon').getAttribute('title')).toBe(snapshot.markers[0].name);
    expect(await page.locator('header').isVisible()).toBe(true);
+   await page.waitForFunction(name=>document.querySelectorAll('.leaflet-popup').length===1&&document.querySelector('.leaflet-popup strong')?.textContent===name,snapshot.markers[0].name);
+   await page.locator('.leaflet-popup-close-button').click();
+   await page.waitForFunction(()=>document.querySelectorAll('.leaflet-popup').length===0);
+   const nextNonce=crypto.randomUUID();await call('/_edge/fence',nextNonce,'begin');rev++;snapshot.markers[0].name='After dismissed deep link';await call('/_edge/fence',nextNonce,'end');
+   await page.waitForFunction(version=>document.documentElement.dataset.publicVerified==='true'&&document.querySelector<HTMLElement>('#public-map')?.dataset.publicVersion===version,String(rev));
+   expect(await page.locator('.leaflet-marker-icon').getAttribute('title')).toBe(snapshot.markers[0].name);
+   expect(await page.locator('.leaflet-popup').count()).toBe(0);
   }finally{await browser.close();}
 
  }finally{await mf.dispose();}

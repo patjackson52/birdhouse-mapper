@@ -72,7 +72,9 @@ function draw(container: HTMLElement, published: MapData) {
   container.dataset.markersReady = String(items.size);
   }
   replaceMarkers(markers,types);
-  const deepItem=new URL(location.href).searchParams.get('item');if(deepItem&&items.has(deepItem))items.get(deepItem)!.openPopup();
+  const deepItem=new URL(location.href).searchParams.get('item');
+  let deepItemApplied=!deepItem;
+  if(deepItem&&items.has(deepItem)){items.get(deepItem)!.openPopup();deepItemApplied=true;}
   performance.mark("ttrc:all-markers");
   document.addEventListener('public-withdrawn',()=>{for(const marker of items.values())marker.remove();items.clear();for(const layer of layers)layer.remove();layers=[];lastMarkers='';lastTypes='';lastGeometry='';container.dataset.markersReady='0';container.hidden=true;});
   document.addEventListener('public-data',event=>{
@@ -84,6 +86,9 @@ function draw(container: HTMLElement, published: MapData) {
     const heading=document.querySelector('[data-perf-headline]');if(heading)heading.textContent=data.property.name;
     if(!previous||previous.property!==pointer.property)map.setView([data.property.lat,data.property.lng],data.property.zoom);
     if(lastMarkers!==pointer.components.markers||lastTypes!==pointer.components.types){replaceMarkers(data.markers,data.types);lastMarkers=pointer.components.markers;lastTypes=pointer.components.types;}
+    // A pending shell has no initial markers. Honor its requested item once
+    // current public data arrives, without reopening it after user dismissal.
+    if(!deepItemApplied){deepItemApplied=true;if(deepItem&&items.has(deepItem))items.get(deepItem)!.openPopup();}
     if(lastGeometry!==pointer.components.geometry){
       for(const layer of layers)layer.remove();layers=[];
       for(const layer of geometry)if(layer.visible_default){const drawn=L.geoJSON(layer.geojson,{style:{color:layer.color,opacity:layer.opacity,fillOpacity:Math.min(.2,layer.opacity)}}).addTo(map);layers.push(drawn);}
