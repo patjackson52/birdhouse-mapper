@@ -1,0 +1,1 @@
+{"schema":1,"target":"update-cache","scenario":"protected-recovery-warm-verification","atUtc":"2026-11-28T21:38:30.263092+00:00","phase":"admission-before-consumption","outcome":"setup-observer-mismatch","reason":"server-returned-cookie-secure-false","apiRequests":0,"browserRequests":0,"warmClaimCreated":false,"coldInputReused":false,"cookiesModified":false}
