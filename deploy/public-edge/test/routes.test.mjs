@@ -297,3 +297,37 @@ test("only explicit immutable content-hashed Next code may enter the shared cach
     else delete globalThis.caches;
   }
 });
+
+test("browser icon is inline, and explicit favicon reads require no bindings or external requests", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", () => {
+    throw Error("Unexpected origin or database read");
+  });
+  const local = { PUBLIC_HOST: "local.invalid" };
+  for (const isMap of [false, true]) {
+    const html = render(project(input()), isMap);
+    const inline = html.match(
+      /<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml,([^"]+)"/,
+    );
+    assert.ok(inline);
+    const get = await dispatch(
+      req("/favicon.ico", {
+        headers: isMap ? { cookie: "private=fixture" } : {},
+      }),
+      local,
+      context,
+    );
+    assert.equal(get.status, 200);
+    assert.match(get.headers.get("content-type"), /^image\/svg\+xml/);
+    assert.equal(get.headers.get("set-cookie"), null);
+    assert.equal(await get.text(), decodeURIComponent(inline[1]));
+  }
+  const head = await dispatch(
+    req("/favicon.ico?version=1", { method: "HEAD" }),
+    local,
+    context,
+  );
+  assert.equal(head.status, 200);
+  assert.equal(head.body, null);
+  assert.equal(head.headers.get("cache-control"), "no-store");
+  assert.equal(fetch.mock.calls.length, 0);
+});

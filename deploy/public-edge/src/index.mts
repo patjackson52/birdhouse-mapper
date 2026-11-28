@@ -12,7 +12,7 @@ import {
 import { opaque, uuid } from "./snapshot.mts";
 import { readWebp } from "./media.mts";
 import { logScan } from "./qr.mts";
-import { render } from "./render.mts";
+import { faviconSVG, render } from "./render.mts";
 
 const headers = {
   "cache-control": "private, no-store",
@@ -191,6 +191,15 @@ export async function dispatch(
     path = url.pathname;
   if (url.protocol !== "https:" || url.host !== env.PUBLIC_HOST)
     return result(404);
+  if (
+    path === "/favicon.ico" &&
+    (req.method === "GET" || req.method === "HEAD")
+  ) {
+    return result(200, req.method === "HEAD" ? null : faviconSVG, {
+      "content-type": "image/svg+xml; charset=utf-8",
+      "cache-control": url.search ? "no-store" : "public, max-age=3600",
+    });
+  }
   const qr = /^\/go\/([a-z0-9][a-z0-9-]{0,159})$/.exec(path);
   if (qr && !url.search && !privateRequest(req)) {
     const { snapshot, epoch } = await currentPublication(env.DB, () =>

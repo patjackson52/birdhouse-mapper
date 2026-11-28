@@ -40,6 +40,10 @@ function bodyComponent(component: Component, media: Set<string>): string {
       return `<div class="cols">${component.columns.map((c) => `<div>${c.map((b) => bodyComponent(b, media)).join("")}</div>`).join("")}</div>`;
   }
 }
+// Browser chrome can request the icon before a visitor chooses the full app.
+export const faviconSVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#243b2a"/><path d="M8 23C8 12 15 7 25 7c0 10-6 17-15 17l11-13Z" fill="#d9e5bb"/></svg>';
+const faviconURL = "data:image/svg+xml," + encodeURIComponent(faviconSVG);
 const terrain =
   '<svg class="terrain" viewBox="0 0 1000 450" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2"><path d="M-50 280 Q160 80 410 245 T1060 165 M-50 297 Q160 90 410 263 T1060 184 M-50 320 Q160 106 410 287 T1060 210 M-50 346 Q160 126 410 314 T1060 241 M-50 377 Q160 150 410 348 T1060 281 M-50 415 Q160 180 410 391 T1060 330 M-50 465 Q160 218 410 442 T1060 385"/></g></svg>';
 export function render(data: Snapshot, isMap: boolean) {
@@ -65,7 +69,7 @@ export function render(data: Snapshot, isMap: boolean) {
       ${link(label, target, "btn")}</div></section><div class="frame content">${landing.components.map((c) => bodyComponent(c, approved)).join("")}</div></main>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#243b2a"><title>${escape(isMap ? "Map · " + brand : landing.title)}</title>
-    <link rel="stylesheet" href="${assets.site}">${isMap ? `<link rel="modulepreload" href="${assets.map}"><link rel="preconnect" href="https://tile.openstreetmap.org">` : ""}
+    <link rel="icon" type="image/svg+xml" href="${faviconURL}"><link rel="stylesheet" href="${assets.site}">${isMap ? `<link rel="modulepreload" href="${assets.map}"><link rel="preconnect" href="https://tile.openstreetmap.org">` : ""}
     </head><body>${landing.announcement ? `<div class="announce">${escape(landing.announcement)}</div>` : ""}
     <header class="frame mast"><a class="identity" href="/">${image(landing.logoMediaId, "", approved)}${escape(brand)}</a><nav aria-label="Main navigation" data-perf-nav>
     ${link("Home", "/")}${link("Map", "/map")}${!isMap ? link("Full site", "/?full=1") : ""}${link("Sign in", "/login")}</nav></header>${body}
