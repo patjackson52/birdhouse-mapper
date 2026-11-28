@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
+import { getOfflineActor } from '@/lib/offline/db';
+import { accountIsolationEnabled } from '@/lib/offline/account-identity';
 
 export interface UserPermissions {
   items: { view: boolean; create: boolean; edit_any: boolean; edit_assigned: boolean; delete: boolean };
@@ -27,18 +29,20 @@ const ADMIN_PERMISSIONS: UserPermissions = {
 const PERMISSIONS_CACHE_KEY = 'cached_user_permissions';
 
 /** Cache resolved permissions in localStorage */
-function cachePermissions(permissions: UserPermissions): void {
+function cachePermissions(permissions: UserPermissions, actor:string|null): void {
   try {
-    localStorage.setItem(PERMISSIONS_CACHE_KEY, JSON.stringify(permissions));
+    if (accountIsolationEnabled() && !actor) return;
+    localStorage.setItem(accountIsolationEnabled()?PERMISSIONS_CACHE_KEY+':'+actor:PERMISSIONS_CACHE_KEY, JSON.stringify(permissions));
   } catch {
     // Caching is best-effort
   }
 }
 
 /** Read cached permissions from localStorage */
-function getCachedPermissions(): UserPermissions | null {
+function getCachedPermissions(actor:string|null): UserPermissions | null {
   try {
-    const raw = localStorage.getItem(PERMISSIONS_CACHE_KEY);
+    if (accountIsolationEnabled() && !actor) return null;
+    const raw = localStorage.getItem(accountIsolationEnabled()?PERMISSIONS_CACHE_KEY+':'+actor:PERMISSIONS_CACHE_KEY);
     if (raw) {
       return JSON.parse(raw) as UserPermissions;
     }
@@ -59,6 +63,7 @@ export function usePermissions(): { permissions: UserPermissions; userBaseRole: 
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const actor=getOfflineActor();
     async function fetchPermissions() {
       try {
         const supabase = createClient();
@@ -77,7 +82,7 @@ export function usePermissions(): { permissions: UserPermissions; userBaseRole: 
 
         if (profile?.is_platform_admin) {
           setPermissions(ADMIN_PERMISSIONS);
-          cachePermissions(ADMIN_PERMISSIONS);
+          cachePermissions(ADMIN_PERMISSIONS,actor);
           setUserBaseRole('platform_admin');
           setLoading(false);
           return;
@@ -105,7 +110,7 @@ export function usePermissions(): { permissions: UserPermissions; userBaseRole: 
 
         if (role.base_role === 'org_admin') {
           setPermissions(ADMIN_PERMISSIONS);
-          cachePermissions(ADMIN_PERMISSIONS);
+          cachePermissions(ADMIN_PERMISSIONS,actor);
           setUserBaseRole('org_admin');
           setLoading(false);
           return;
@@ -135,12 +140,12 @@ export function usePermissions(): { permissions: UserPermissions; userBaseRole: 
           isAdmin: false,
         };
         setPermissions(resolved);
-        cachePermissions(resolved);
+        cachePermissions(resolved,actor);
         setUserBaseRole(role.base_role);
         setLoading(false);
       } catch {
         // Offline or network error — fall back to cached permissions
-        const cached = getCachedPermissions();
+        const cached = getCachedPermissions(actor);
         if (cached) {
           setPermissions(cached);
         }

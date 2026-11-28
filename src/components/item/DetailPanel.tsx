@@ -59,6 +59,7 @@ interface DetailPanelProps {
 }
 
 export default function DetailPanel({ item, onClose, isAuthenticated, canEditItem, canAddUpdate, onSheetStateChange }: DetailPanelProps) {
+  const actorDb = getOfflineDb();
   const [isMobile, setIsMobile] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [itemPropertySlug, setItemPropertySlug] = useState<string | null>(null);
@@ -112,7 +113,7 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
     let cancelled = false;
     (async () => {
       try {
-        const property = await getOfflineDb().properties.get(propertyId);
+        const property = await actorDb.properties.get(propertyId);
         if (!cancelled) setItemPropertySlug(property?.slug ?? null);
       } catch {
         if (!cancelled) setItemPropertySlug(null);
@@ -160,7 +161,7 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
     // marker click or sync reconciliation) don't repopulate the stale row.
     // If this fails, the sync reconciliation pass will eventually clean it up.
     try {
-      await getOfflineDb().item_updates.delete(updateId);
+      await actorDb.item_updates.delete(updateId);
     } catch {
       // best-effort; no action needed
     }

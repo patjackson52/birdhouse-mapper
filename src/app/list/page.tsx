@@ -37,8 +37,9 @@ export default function ListPage() {
         // If no property in IndexedDB yet and we're online, bootstrap from Supabase
         if (!property && offlineStore.isOnline) {
           try {
-            const { createClient } = await import("@/lib/supabase/client");
-            const supabase = createClient();
+            const { accountClient } = await import("@/lib/offline/account-client");
+            const supabase = await accountClient(offlineStore.db);
+            if (!supabase) throw new Error("Offline account changed");
             const { data: propData } = await supabase.from('properties').select(OFFLINE_PROPERTY_COLUMNS).eq('id', propertyId).single();
             if (propData) {
               await offlineStore.db.properties.put({ ...propData, _synced_at: new Date().toISOString() });

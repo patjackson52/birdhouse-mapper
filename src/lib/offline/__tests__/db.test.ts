@@ -30,6 +30,8 @@ describe('OfflineDatabase', () => {
   it('should initialize with all expected tables', () => {
     const tableNames = db.tables.map((t) => t.name).sort();
     expect(tableNames).toEqual([
+      'account_authority',
+      'account_capabilities',
       'custom_fields',
       'entities',
       'entity_types',

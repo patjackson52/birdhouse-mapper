@@ -87,7 +87,7 @@ export default async function RootLayout({
       <body className="min-h-screen flex flex-col">
         <ConfigProvider config={config} theme={theme}>
           <UserLocationProvider>
-            <OfflineProvider>
+            <OfflineProvider initialUserId={user?.id??null}>
               <QueryProvider>
                 {puckRoot && !isAdminRoute ? (
                   <PuckRootRenderer data={puckRoot}>

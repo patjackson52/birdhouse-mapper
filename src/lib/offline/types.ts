@@ -8,6 +8,7 @@ export type MutationOperation = 'insert' | 'update' | 'delete';
 export type MutationStatus = 'pending' | 'in_flight' | 'failed' | 'completed';
 
 export interface MutationRecord {
+  actor_user_id?: string;
   id: string;
   table: string;
   operation: MutationOperation;

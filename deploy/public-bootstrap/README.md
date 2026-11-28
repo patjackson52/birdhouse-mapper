@@ -20,6 +20,8 @@ After cloning, rewrite live presentation references to the isolated Storage API 
 
 ## Edge
 
+Installation also applies `offline_scope.sql`. Its non-login, non-owner, NOBYPASSRLS reader has caller-bound policies and returns only same-tenant effective offline actions/deadlines through `offline_field_scope(uuid)`. The endpoint still reads item data under the actual authenticated session's RLS. Item-restricted/single-use grants and roles without item view cannot create a whole-property saved projection. No synchronized database row shape changes. See [ADR0014](../../docs/adr/0014-account-bound-offline-reopening.md) for the static service-worker shell, per-account IndexedDB version5, token binding, bounded lifetime and pending-work recovery.
+
 Follow `deploy/public-edge/README.md`, use its exact-host Wrangler configuration, initialize D1 from `schema.sql`, and supply the four Worker secrets from protected storage. Keep `WRANGLER_WRITE_LOGS=false`, `WRANGLER_SEND_METRICS=false` and CI mode enabled. Never publish a private local configuration or verbose request trace.
 
 The projection contains published text, scoped minimal marker fields, validated icon fields and opaque media IDs. An optional empty Hero title is resolved to the first actually rendered published H1, including supported rich-text HTML/Markdown and nested sections/columns. The measured heading was compared with the live site only in browser memory. Draft/meta fields are never selected.

@@ -58,6 +58,14 @@ DO $$ BEGIN
         OR has_table_privilege(r.name,c.oid,'UPDATE')
         OR has_table_privilege(r.name,c.oid,'DELETE')))
  THEN RAISE EXCEPTION 'Unexpected publication writer'; END IF;
+ IF EXISTS(SELECT FROM pg_roles WHERE rolname='offline_scope_reader' AND
+   (rolcanlogin OR rolinherit OR rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb))
+ OR (SELECT proowner FROM pg_proc WHERE oid='public.offline_field_scope(uuid)'::regprocedure)
+   <> 'offline_scope_reader'::regrole
+ OR has_function_privilege('anon','public.offline_field_scope(uuid)','EXECUTE')
+ OR has_function_privilege('edge_reader','public.offline_field_scope(uuid)','EXECUTE')
+ OR NOT has_function_privilege('authenticated','public.offline_field_scope(uuid)','EXECUTE')
+ THEN RAISE EXCEPTION 'Offline scope privilege invariant failed'; END IF;
 END $$;
 SET LOCAL ROLE edge_reader;
 SELECT edge.public_snapshot() IS NOT NULL;
@@ -107,6 +115,7 @@ def main():
         sql += "REVOKE USAGE ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO anon,authenticated,service_role,authenticator,supabase_auth_admin,supabase_storage_admin,edge_publisher,CURRENT_USER; COMMIT;\n"
         sql += (ROOT / 'deploy/public-bootstrap/publication.sql').read_text()
         sql += f"INSERT INTO edge.site(singleton,host,org_id,source_domain,media_hosts) VALUES(true,{literal(cfg['publicHost'])},{literal(cfg['orgId'])},'www.fairbankseagle.org',ARRAY[{','.join(literal(x) for x in cfg['mediaHosts'])}]) ON CONFLICT(singleton) DO UPDATE SET host=EXCLUDED.host,org_id=EXCLUDED.org_id,source_domain=EXCLUDED.source_domain,media_hosts=EXCLUDED.media_hosts;\n"
+        sql += (ROOT / 'deploy/public-bootstrap/offline_scope.sql').read_text()
     sql += VERIFY
     env = connection(cfg['ownerDsn'], False)
     result = subprocess.run(PSQL, input=sql, env=env, capture_output=True, text=True)

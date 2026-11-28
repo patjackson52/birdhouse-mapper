@@ -120,8 +120,9 @@ function HomeMapViewContent() {
         // If no property in IndexedDB yet and we're online, sync first to bootstrap
         if (!property && offlineStore.isOnline) {
           try {
-            const { createClient } = await import("@/lib/supabase/client");
-            const supabase = createClient();
+            const { accountClient } = await import("@/lib/offline/account-client");
+            const supabase = await accountClient(offlineStore.db);
+            if (!supabase) throw new Error("Offline account changed");
             // Get the property from Supabase to find resolvedOrgId
             const { data: propData } = await supabase.from('properties').select(OFFLINE_PROPERTY_COLUMNS).eq('id', propertyId).single();
             if (propData) {
