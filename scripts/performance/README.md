@@ -65,6 +65,8 @@ node --import tsx scripts/performance/summarize.ts < "$PERF_AGGREGATES"
 
 The `app-cold-db-active` variant is limited to anonymous experimental Sign In. It requires separate evidence that both Cloud Run revisions remain at zero after a public landing resumed the database and that Neon reports active. Its wake feedback and click-to-form results have a separate comparison group.
 
+For the reserved naturally expired protected-session first navigation, add `verifyExpiredRefresh=yes` to the single cold `protected` run. In addition to the actual server-verified protected route/member readiness, the harness requires an incoming expired access cookie, a resulting unexpired cookie for the same subject, and both access/refresh rotation. Only fixed booleans are recorded; decoded claims and cookie/token values stay in process memory. This diagnostic does not itself validate a JWT signature or replace the application's session verification.
+
 ## Provider evidence
 
 `provider.ts` runs one read-only Cloud Run, Cloud Logging, Cloud Monitoring and Neon management observation. It sends no application or database workload requests. Set `PERF_PROVIDER_FILE` to private JSON containing `target` (migration or experiment), the GCP `project`, `region`, `web` and `api` objects (each with `service`, `revision` and optional expected `ingress` enum), `neonProject`, `neonBranch`, `sinceUtc` and integer `trial`. Use an authenticated gcloud binary on PATH or set `PERF_GCLOUD_BIN`. The observer reads an existing Neon CLI session or a read-only Neon API token supplied in the environment.

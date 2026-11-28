@@ -3,6 +3,7 @@ import path from 'node:path';
 import { chromium, devices, type BrowserContext, type Cookie, type Page } from '@playwright/test';
 import ts from 'typescript';
 import { PageNetwork } from './network';
+import { retainedRefresh } from './retained-session';
 
 const scenarios = [
   'landing',
@@ -95,6 +96,8 @@ function configuration(): Config {
   if (appCold && (scenario !== 'sign-in' || c.target !== 'experiment')) throw Error('app-cold scenario');
   if (scenario === 'protected' && (!c.memberText || !c.cookies?.length || fs.statSync(filename).mode & 0o077))
     throw Error('protected fixture');
+  if (options.verifyExpiredRefresh && (options.verifyExpiredRefresh !== 'yes' || scenario !== 'protected' || !cold))
+    throw Error('expired refresh scenario');
   if (
     cold &&
     (runs !== 1 ||
@@ -415,6 +418,9 @@ async function runScenario(instance: Awaited<ReturnType<typeof contextFor>>, c: 
   };
   return {
     ready: true,
+    ...(options.verifyExpiredRefresh === 'yes'
+      ? { retainedSession: retainedRefresh(c.cookies!, await instance.ctx.cookies(), start, Date.now()) }
+      : {}),
     scopeClean: !forbiddenRequests && !forbiddenImageRefs,
     forbiddenRequests,
     forbiddenImageRefs,
