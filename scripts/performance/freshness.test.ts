@@ -82,6 +82,12 @@ describe('sanitized freshness clock and cohort support', () => {
     })) { /* no row is invented */ } };
     await expect(run()).rejects.toThrow('Freshness adapter stopped; no automatic write retry.'); expect(calls).toBe(1);
   });
+  it('starts an explicitly reconciled sequence at unique edit2 and ends at101 without invoking edit1',async()=>{
+    const seen:number[]=[];
+    for await(const _row of collectIsolatedTrials({...meta,firstTrial:2,count:100,operationCycle:['marker-name']},async m=>{
+      seen.push(m.trial);return input();})) { /* aggregate rows only */ }
+    expect(seen).toHaveLength(100);expect(seen[0]).toBe(2);expect(seen.at(-1)).toBe(101);expect(seen).not.toContain(1);
+  });
   it('rejects duplicate observations and tampered derived timings', () => {
     const rows = freshnessRows(meta, input());
     expect(() => summarizeFreshness([...rows, rows[0]])).toThrow();

@@ -1,5 +1,5 @@
 // Read-only browser observer. Raw public data/IDs stay in memory; callers retain only aggregate checks.
-import { chromium, devices, type Browser, type BrowserContext, type CDPSession, type Page } from '@playwright/test';
+import { chromium, devices, type Browser, type BrowserContext, type CDPSession, type Page, type Worker } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
@@ -13,7 +13,7 @@ export type PreparedReading = { checks: ClientChecks; ready: boolean; visibleAt:
   currentResponses: number; pendingCurrentRequests: number; applicationEvents: number; socketMessages: number;
   openSockets: number; handshakenSockets: number; notificationObserved: boolean; withdrawn: boolean };
 export type Probe = { arm: (expected: PreparedExpected, requireNew?: boolean, requireNotification?: boolean) => void;
-  network: (pointer: unknown, ok: boolean) => void; read: () => PreparedReading; disconnect: () => void;
+  network: (pointer: unknown, ok: boolean, requestStarted: number) => void; read: () => PreparedReading; disconnect: () => void;
   receipt: (revision: string, stamp: number) => boolean };
 
 // This function is serialized by Playwright. Keep all dependencies inside its body.
@@ -53,17 +53,19 @@ export function installPreparedProbe(options: { property: string }) {
     const expected=[...b].sort();return a.length===b.length && [...a].sort().every((v,i)=>v===expected[i]);
   };
   const empty = (): ClientChecks => ({currentChecked:false,versionMatched:false,bindingMatched:false,fieldsMatched:false,changedMediaDecoded:false,renderConfirmed:false});
-  const networks = new Map<string,Pointer>();
+  const networks = new Map<string,{pointer:Pointer;started:number}>();
   const requestModes = new Map<string,Pointer>();
   const sockets = new Set<WebSocket>();
   const handshaken=new WeakSet<WebSocket>();
   const visiblePointers=new Map<number,Pointer>();
+  let currentStarted=0,currentFinished=0;
   let current: Pointer|null=null, applied: Pointer|null=null, data: Data|null=null;
   let expected: PreparedExpected={}, baseRevision='', baseMessages=0, notificationRequired=false, contentVerified=false;
   let generation=0, applicationGeneration=0, pendingFrame=false, pendingPaint=false;
   let visibleAt:number|null=null, checks=empty(), currentResponses=0, pendingCurrentRequests=0, applicationEvents=0, socketMessages=0, withdrawn=false;
   const rawFetch=window.fetch;
   window.fetch=function(input:RequestInfo|URL,init?:RequestInit) {
+    const started=performance.timeOrigin+performance.now();
     const promise=rawFetch.call(this,input,init);
     try {
       const url=new URL(input instanceof Request?input.url:String(input),location.href);
@@ -73,7 +75,7 @@ export function installPreparedProbe(options: { property: string }) {
         void promise.then(async response=>{
           if(!noStore || !response.ok || !response.headers.get('cache-control')?.includes('no-store'))return;
           const p=pointer(await response.clone().json());
-          requestModes.set(p.manifest,p);current=p;currentResponses++;
+          requestModes.set(p.manifest,p);current=p;currentStarted=started;currentFinished=performance.timeOrigin+performance.now();currentResponses++;
         }).catch(()=>{}).finally(()=>{pendingCurrentRequests--;});
       }
     } catch { /* Invalid/unrelated requests cannot establish authority. */ }
@@ -112,7 +114,8 @@ export function installPreparedProbe(options: { property: string }) {
   function sample() {
     pendingFrame=false;
     const p=current, a=applied, d=data, root=document.documentElement;
-    const currentChecked=!!p && same(networks.get(p.manifest)??null,p) && same(requestModes.get(p.manifest)??null,p);
+    const proof=p?networks.get(p.manifest):undefined;
+    const currentChecked=!!p&&!!proof&&same(proof.pointer,p)&&proof.started>=currentStarted-1&&proof.started<=currentFinished+1&&same(requestModes.get(p.manifest)??null,p);
     const versionMatched=!!p && same(p,a) && root.dataset.publicVersion===p.revision &&
       (!baseRevision||BigInt(p.revision)>BigInt(baseRevision));
     const bindingMatched=!!p && p.property===options.property && root.dataset.publicBinding===String(p.binding.epoch);
@@ -167,7 +170,7 @@ export function installPreparedProbe(options: { property: string }) {
   }
   w.__perfPrepared={
     arm(next,requireNew=false,requireNotification=false){expected=next;baseRevision=requireNew?(current?.revision??''):'';baseMessages=socketMessages;notificationRequired=requireNotification;visibleAt=null;pendingPaint=false;checks=empty();generation++;},
-    network(value,ok){try{const p=pointer(value);if(ok)networks.set(p.manifest,p);}catch{}},
+    network(value,ok,started){try{const p=pointer(value);if(ok&&Number.isFinite(started))networks.set(p.manifest,{pointer:p,started});}catch{}},
     read(){sample();return {checks:{...checks},ready:visibleAt!==null&&Object.values(checks).every(Boolean),visibleAt,
       currentResponses,pendingCurrentRequests,applicationEvents,socketMessages,
       openSockets:Array.from(sockets).filter(s=>s.readyState===NativeSocket.OPEN).length,
@@ -189,17 +192,52 @@ export function preparedProbeScript(property:string) {
 
 export function observePreparedNetwork(context:BrowserContext,page:Page,origin:string,
   observed?:(pointer:unknown,colo:string|null)=>void,pending=new Set<Promise<void>>()) {
+  const workers=new Map<Worker,Promise<void>>();
+  const key=(p:unknown)=>{const v=p as {protocol?:unknown;revision?:unknown;property?:unknown;manifest?:unknown;binding?:unknown;components?:unknown};
+    return JSON.stringify([v.protocol,v.revision,v.property,v.manifest,v.binding,v.components]);};
+  const install=(worker:Worker)=>{
+    try{if(new URL(worker.url()).origin!==origin)return;}catch{return;}
+    if(workers.has(worker))return;
+    const task=worker.evaluate(`(()=>{
+      if(self.__perfOriginCurrent)return;
+      const records=[];self.__perfOriginCurrent=records;
+      const native=self.fetch;
+      self.fetch=function(input,init){
+        const started=performance.timeOrigin+performance.now(),promise=native.call(this,input,init);
+        try{const url=new URL(input instanceof Request?input.url:String(input),self.location.href);
+          const mode=init?.cache??(input instanceof Request?input.cache:undefined);
+          if(url.origin===self.location.origin&&url.pathname==='/public/map/current.json'&&mode==='no-store')
+            void promise.then(async response=>{
+              const target=new URL(response.url);
+              if(response.status!==200||response.redirected||target.origin!==url.origin||target.pathname!==url.pathname||
+                !response.headers.get('cache-control')?.includes('no-store'))return;
+              const pointer=await response.clone().json();records.push({pointer,started});if(records.length>100)records.shift();
+            }).catch(()=>{});
+        }catch{}return promise;
+      };
+    })()` ).then(()=>{}).catch(()=>{});
+    workers.set(worker,task);
+  };
+  context.on('serviceworker',install);for(const worker of context.serviceWorkers())install(worker);
   context.on('response',response=>{
     const task=(async()=>{
       const u=new URL(response.url());
-      if(u.origin!==origin||u.pathname!=='/public/map/current.json'||response.status()!==200||response.fromServiceWorker())return;
+      if(u.origin!==origin||u.pathname!=='/public/map/current.json'||response.status()!==200||response.request().serviceWorker())return;
       if(!(await response.headerValue('cache-control'))?.includes('no-store'))return;
       const pointer:unknown=await response.json(),started=response.request().timing().startTime;
+      if(response.fromServiceWorker()){
+        let proven=false;const deadline=Date.now()+1500;
+        do{for(const [worker,installed] of Array.from(workers.entries())){await installed;
+          const records=await worker.evaluate< {pointer:unknown;started:number}[]>('self.__perfOriginCurrent??[]').catch(()=>[]);
+          if(records.some(r=>r.started>=started-1&&key(r.pointer)===key(pointer))){proven=true;break;}}
+          if(proven)break;await new Promise(resolve=>setTimeout(resolve,15));
+        }while(Date.now()<deadline);
+        if(!proven)return;
+      }
       const ray=await response.headerValue('cf-ray'),suffix=ray?.split('-').at(-1);
       observed?.(pointer,suffix&&/^[A-Z]{3}$/.test(suffix)?suffix:null);
       await page.evaluate(({pointer,started})=>{
-        // A late response from the preceding document cannot authorize the new page.
-        if(started>=performance.timeOrigin)(window as unknown as {__perfPrepared?:Probe}).__perfPrepared?.network(pointer,true);
+        if(started>=performance.timeOrigin)(window as unknown as {__perfPrepared?:Probe}).__perfPrepared?.network(pointer,true,started);
       },{pointer,started});
     })().catch(()=>{});
     pending.add(task);void task.finally(()=>pending.delete(task));

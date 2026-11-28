@@ -24,7 +24,7 @@ export type ClientObservation = {
 };
 export type TrialObservation = { phases: PhaseTimes; clients: ClientObservation[]; publicationRecovered?: boolean };
 export type FreshnessRow = TrialMetadata & {
-  schema: 1; method: 'freshness-interval-v1'; cohort: Cohort; arrivalClass: 'before' | 'during' | 'after' | null;
+  schema: 1; method: 'freshness-interval-v2'; cohort: Cohort; arrivalClass: 'before' | 'during' | 'after' | null;
   route: 'landing' | 'map'; colo: string; phases: PhaseTimes; clientStarted: TimeRange;
   clientVisible: TimeRange | null; observedUntil: TimeRange; checks: ClientChecks;
   outcome: 'visible' | 'timeout' | 'failed'; phaseComplete: boolean; unchangedLargeBytes: number;
@@ -104,7 +104,7 @@ export function freshnessRows(m: TrialMetadata, input: TrialObservation): Freshn
     if (visible && visible.lowerMs > until.upperMs) throw Error('visibility occurs after observation');
     if (visible && visible.upperMs < started.lowerMs) throw Error('visibility precedes client start');
     const outcome = c.outcome === 'visible' && !visible ? 'failed' : c.outcome;
-    return { ...safe, schema: 1, method: 'freshness-interval-v1', cohort: c.cohort,
+    return { ...safe, schema: 1, method: 'freshness-interval-v2', cohort: c.cohort,
       arrivalClass: c.cohort === 'fresh' ? c.arrivalClass! : null, route: c.route, colo: c.colo,
       phases, clientStarted: started, clientVisible: visible, observedUntil: until, checks: proof, outcome,
       phaseComplete: !!phases.snapshotReady && !!phases.pointerPublished, unchangedLargeBytes: c.unchangedLargeBytes,
@@ -122,12 +122,13 @@ export function freshnessRows(m: TrialMetadata, input: TrialObservation): Freshn
 // the series; this runner never retries a write. Adapters must return timeout/failure evidence for known
 // committed edits and preserve uncertain mutation intent privately for explicit reconciliation.
 export async function* collectIsolatedTrials(
-  plan: Omit<TrialMetadata, 'trial' | 'operation'> & { count?: number; operationCycle: Operation[] },
+  plan: Omit<TrialMetadata, 'trial' | 'operation'> & { count?: number; firstTrial?: number; operationCycle: Operation[] },
   adapter: (trial: TrialMetadata) => Promise<TrialObservation>,
 ) {
-  const count = plan.count ?? 100;
-  if (!Number.isInteger(count) || count < 1 || count > 1000 || !plan.operationCycle.length) throw Error('invalid freshness plan');
-  for (let trial = 1; trial <= count; trial++) {
+  const count = plan.count ?? 100, first = plan.firstTrial ?? 1;
+  if (!Number.isInteger(count) || count < 1 || count > 1000 || !Number.isInteger(first) || first < 1 || first + count - 1 > 1000 ||
+      !plan.operationCycle.length) throw Error('invalid freshness plan');
+  for (let trial = first; trial < first + count; trial++) {
     const m = metadata({ ...plan, trial, operation: plan.operationCycle[(trial - 1) % plan.operationCycle.length] });
     let observation: TrialObservation;
     try { observation = await adapter(m); }
@@ -154,7 +155,7 @@ export function summarizeFreshness(rows: FreshnessRow[]) {
   for (const r of rows) {
     metadata(r); inSet(r.cohort, ['connected', 'fresh', 'reconnecting']); inSet(r.route, ['landing', 'map']);
     inSet(r.outcome, ['visible', 'timeout', 'failed']); checks(r.checks);
-    if (r.method !== 'freshness-interval-v1' || r.schema !== 1 || (r.colo !== 'unknown' && !/^[A-Z]{3}$/.test(r.colo))) throw Error('unknown freshness method');
+    if (r.method !== 'freshness-interval-v2' || r.schema !== 1 || (r.colo !== 'unknown' && !/^[A-Z]{3}$/.test(r.colo))) throw Error('unknown freshness method');
     if (r.cohort === 'fresh') inSet(r.arrivalClass || '', ['before', 'during', 'after']);
     else if (r.arrivalClass !== null) throw Error('unexpected freshness arrival class');
     if (typeof r.phaseComplete !== 'boolean' || typeof r.publicationRecovered !== 'boolean' ||

@@ -28,7 +28,9 @@ async function main() {
     if(req.url==='/public/map/current.json') {currentRequests++;res.writeHead(200,{'content-type':'application/json','cache-control':'no-store','cf-ray':'synthetic-SJC'});res.end(JSON.stringify(pointer));return;}
     if(req.url==='/tile.svg'){res.writeHead(200,{'content-type':'image/svg+xml','cache-control':'public, max-age=86400, immutable'});res.end('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="300"><rect width="600" height="300" fill="green"/></svg>');return;}
     if(req.url==='/hero.png'){res.writeHead(200,{'content-type':'image/png'});res.end(fs.readFileSync(path.join(__dirname,'fixtures/css-hero.png')));return;}
+    if(req.url==='/sw.js'){res.writeHead(200,{'content-type':'text/javascript','cache-control':'no-store'});res.end(`let last,stale=false;self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));self.addEventListener('message',event=>{stale=true;event.ports[0]?.postMessage('ack');});self.addEventListener('fetch',event=>{if(new URL(event.request.url).pathname==='/public/map/current.json')event.respondWith(stale&&last?last.clone():fetch(event.request,{cache:'no-store'}).then(response=>{last=response.clone();return response;}));});`);return;}
     if(req.url==='/app.js') {res.writeHead(200,{'content-type':'text/javascript'});res.end(`
+      ${mode==='service-worker'?"void navigator.serviceWorker.register('/sw.js');":''}
       window.applyFixture=async()=>{
         const p=await(await fetch('/public/map/current.json',{cache:'no-store'})).json();
         const d=${JSON.stringify(data)};
@@ -72,6 +74,18 @@ async function main() {
     assert.ok(!isolated.includes(property)&&!isolated.includes('Synthetic')&&!isolated.includes(origin));
     console.log('Prepared public authority, payload hashes, actual coordinate/status, receipt, missing-push and aggregate privacy checks passed.');
     await client.close();client=undefined;
+    mode='service-worker';client=await PreparedClient.create(browser,origin,property,'desktop');await client.goto('/map');await client.arm(expected());
+    assert.equal((await client.wait(5000)).timedOut,false);
+    await client.page.evaluate(async()=>{await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller)await new Promise<void>(resolve=>navigator.serviceWorker.addEventListener('controllerchange',()=>resolve(),{once:true}));});
+    await client.page.evaluate('window.applyFixture()');await client.arm(expected());
+    assert.equal((await client.wait(5000)).timedOut,false,'SW native no-store response was actually observed');
+    const beforeCached=currentRequests;
+    await client.page.evaluate(()=>new Promise<void>(resolve=>{const channel=new MessageChannel();channel.port1.onmessage=()=>resolve();navigator.serviceWorker.controller!.postMessage('cache-only',[channel.port2]);}));
+    await client.page.evaluate('window.applyFixture()');await client.arm(expected());
+    const stale=await client.wait(400);assert.equal(stale.timedOut,true,'a prior matching pointer cannot authorize a new cached-only check');
+    assert.equal(stale.reading.checks.currentChecked,false);assert.equal(currentRequests,beforeCached,'observer added no network fetch');
+    await client.close();client=undefined;mode='correct';
+    console.log('Real service-worker native no-store forwarding passed; same-version cached-only response failed closed.');
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'prepared-public-fixture-'));
     try {
       const filename=path.join(dir,'config.json');

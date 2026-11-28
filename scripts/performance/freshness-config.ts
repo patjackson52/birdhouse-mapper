@@ -44,7 +44,7 @@ function position(v:{latitude:number;longitude:number}|undefined) {
     typeof v.longitude==='number'&&Number.isFinite(v.longitude)&&Math.abs(v.longitude)<=180;
 }
 export function mutationFor(c:FreshnessConfig,current:ExpectedMarker,trial:number) {
-  if(!Number.isInteger(trial)||trial<1||trial>100)throw Error('invalid normal trial');
+  if(!Number.isInteger(trial)||trial<1||trial>101)throw Error('invalid normal trial');
   // Predeclared interleaving: five name, three status and two position edits per ten trials.
   const slot=(trial-1)%10;
   const operation=slot<5?'marker-name':slot<8?'marker-status':'marker-position';
@@ -62,4 +62,16 @@ export function canonicalMarker(value:unknown,c:FreshnessConfig,expected:Expecte
     Object.keys(c.initialRecord).some(k=>!Object.prototype.hasOwnProperty.call(row,k))||
     Object.entries(expected).some(([k,v])=>row[k]!==v))throw Error('canonical acknowledgement differs from fixture intent');
   return {...expected};
+}
+export function reconcileObserverResume(c:FreshnessConfig,value:unknown):ExpectedMarker {
+  const rows=value as {trial:number;state:string;patch?:unknown;expected?:Record<string,unknown>;
+    canonical?:Record<string,unknown>;receipt?:{state?:unknown}}[];
+  if(!Array.isArray(rows)||rows.length!==3||rows.some(r=>r.trial!==1)||
+    rows.map(r=>r.state).join('|')!=='intent|committed|measured'||rows[2].receipt?.state!=='published')
+    throw Error('resume requires exactly one known committed measured edit');
+  const plan=mutationFor(c,c.marker,1),required=plan.expected;
+  if(JSON.stringify(rows[0].patch)!==JSON.stringify(plan.patch)||Object.keys(required).some(k=>
+    rows[0].expected?.[k]!==required[k as keyof ExpectedMarker]||rows[1].canonical?.[k]!==required[k as keyof ExpectedMarker]))
+    throw Error('resume canonical witness disagrees with original intent');
+  return required;
 }

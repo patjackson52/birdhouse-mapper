@@ -1,30 +1,41 @@
 // Explicitly authorized staging-only runner. Unknown business outcomes stop; no mutation is retried.
 import fs from 'node:fs';
 import path from 'node:path';
-import { collectIsolatedTrials, clockOffset, mapServerClock, type ClientObservation, type TrialObservation } from './freshness';
-import { freshnessConfig, canonicalMarker, mutationFor } from './freshness-config';
+import { collectIsolatedTrials, clockOffset, mapServerClock, type ClientObservation, type TrialObservation, type Operation } from './freshness';
+import { freshnessConfig, canonicalMarker, mutationFor, reconcileObserverResume } from './freshness-config';
 import { launchPreparedBrowser, PreparedClient, type ExpectedMarker, type PreparedExpected } from './prepared-client';
 import { parsePublicationReceipt } from './public-readiness';
 const now=()=>performance.timeOrigin+performance.now();
 const point=(n:number)=>({lowerMs:n,upperMs:n});
 const delay=(ms:number)=>new Promise(r=>setTimeout(r,ms));
 async function main() {
-  if(process.argv.slice(2).join(' ')!=='--run-authorized=yes')throw Error('explicit measurement admission required');
+  const args=process.argv.slice(2).join(' '),resume=args==='--run-authorized=yes --resume-verified-after-observer-failure=yes';
+  if(args!=='--run-authorized=yes'&&!resume)throw Error('explicit measurement admission required');
   const filename=process.env.PERF_FRESHNESS_CONFIG_FILE,output=process.env.PERF_FRESHNESS_OUTPUT_FILE;
   if(!filename||!output||!fs.realpathSync(filename).startsWith('/Volumes/FairbanksMigration/update-cache/')||
     fs.statSync(filename).mode&0o077)throw Error('private configuration required');
   const c=freshnessConfig(JSON.parse(fs.readFileSync(filename,'utf8')));
   if(path.basename(output)!=='update-cache-freshness-final.jsonl')throw Error('new evidence filename required');
-  const journal=fs.openSync(path.join(path.dirname(filename),'freshness-normal-journal.jsonl'),'wx',0o600);
+  const journalPath=path.join(path.dirname(filename),'freshness-normal-journal.jsonl');
+  let initialMarker={...c.marker};
+  const lease=path.join(path.dirname(filename),'freshness-resume-lease.json');
+  if(resume){
+    const records=fs.readFileSync(journalPath,'utf8').trim().split('\n').map(line=>JSON.parse(line));
+    initialMarker=reconcileObserverResume(c,records);
+    const fd=fs.openSync(lease,'wx',0o600);fs.writeSync(fd,JSON.stringify({pid:process.pid,firstTrial:2,lastTrial:101}));fs.closeSync(fd);
+  }
+  const journal=fs.openSync(journalPath,resume?'a':'wx',0o600);
   const evidence=fs.openSync(output,'wx',0o600);
   const save=(fd:number,value:unknown)=>{fs.writeSync(fd,JSON.stringify(value)+'\n');fs.fsyncSync(fd);};
   const stateFile=path.join(process.cwd(),'.tmp-update-cache-freshness-state.json');
   let phase='setup',activeTrial=0,terminal=false;
-  const state=()=>fs.writeFileSync(stateFile,JSON.stringify({script:'scripts/performance/freshness-run.ts',pid:process.pid,phase,trial:activeTrial,total:100,terminal,observedAtUtc:new Date().toISOString(),configFile:filename,evidenceFile:output})+'\n',{mode:0o600});
+  const firstTrial=resume?2:1;
+  const state=()=>fs.writeFileSync(stateFile,JSON.stringify({script:'scripts/performance/freshness-run.ts',pid:process.pid,phase,trial:activeTrial,total:firstTrial+99,normalCount:100,terminal,observedAtUtc:new Date().toISOString(),configFile:filename,evidenceFile:output})+'\n',{mode:0o600});
   state();
   const browser=await launchPreparedBrowser();
   let connected:PreparedClient|undefined,reconnecting:PreparedClient|undefined,fresh:PreparedClient|undefined;
-  let marker:ExpectedMarker={...c.marker},names=[...c.markerNames],markers=c.expectedMarkers.map(m=>({...m}));
+  let marker:ExpectedMarker=initialMarker,names=c.markerNames.map(n=>n===c.marker.name?marker.name:n),
+    markers=c.expectedMarkers.map(m=>m.id===marker.id?{...marker}:{...m});
   const auth={'apikey':c.anonKey,'authorization':'Bearer '+c.accessToken,'content-type':'application/json','prefer':'return=representation'};
   const expected=():PreparedExpected=>({marker:{...marker},markerNames:[...names],markers:markers.map(m=>({...m}))});
   try {
@@ -40,9 +51,10 @@ async function main() {
     own.search=new URLSearchParams({id:'eq.'+c.marker.id,property_id:'eq.'+c.propertyId,org_id:'eq.'+c.orgId}).toString();
     const initial=await fetch(own,{headers:auth,redirect:'error',signal:AbortSignal.timeout(30000)});
     if(!initial.ok)throw Error('fixture read failed');canonicalMarker(await initial.json(),c,marker);
-    const operations=Array.from({length:10},(_,i)=>mutationFor(c,marker,i+1).operation);
+    const operations:Operation[]=['marker-name','marker-name','marker-name','marker-name','marker-name',
+      'marker-status','marker-status','marker-status','marker-position','marker-position'];
     for await(const row of collectIsolatedTrials({target:'update-cache',condition:'normal',profile:c.profile,location:c.location,
-      clockMode:'calibrated-events',count:100,operationCycle:operations},async m=>{
+      clockMode:'calibrated-events',count:100,firstTrial,operationCycle:operations},async m=>{
       activeTrial=m.trial;phase='arming';state();
       const plan=mutationFor(c,marker,m.trial);
       if(plan.operation!==m.operation)throw Error('declared operation cycle changed');
@@ -116,12 +128,13 @@ async function main() {
         clients:[observe(connected!,connectedResult,'connected',connectedStart,connectedUntil,matches[0]),observe(fresh,freshResult,'fresh',freshStart,freshUntil,matches[1]),observe(reconnecting!,reconnectResult,'reconnecting',reconnectStart,reconnectUntil,matches[2])]};
       save(journal,{trial:m.trial,state:'measured',offlineSince:reconnectOfflineStart,receipt});
       await fresh.close();fresh=undefined;phase='trial-complete';state();
-      if(m.trial%10===0)process.stderr.write('Measured '+m.trial+'/100 isolated normal edits.\n');
+      const completed=m.trial-firstTrial+1;
+      if(completed%10===0)process.stderr.write('Measured '+completed+'/100 intended normal cases (through unique edit '+m.trial+').\n');
       return observation;
     }))save(evidence,row);
   } finally {
     await Promise.allSettled([connected?.close(),reconnecting?.close(),fresh?.close()]);await browser.close();
-    fs.closeSync(evidence);fs.closeSync(journal);terminal=true;phase='clients-closed';state();
+    fs.closeSync(evidence);fs.closeSync(journal);if(resume)fs.unlinkSync(lease);terminal=true;phase='clients-closed';state();
   }
 }
 main().catch(()=>{process.stderr.write('Freshness measurement stopped. Private journal preserves intent; no business retry was performed.\n');process.exitCode=1;});

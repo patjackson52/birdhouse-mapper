@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {freshnessConfig,mutationFor,canonicalMarker} from './freshness-config';
+import {freshnessConfig,mutationFor,canonicalMarker,reconcileObserverResume} from './freshness-config';
 import {UPDATE_CACHE_ORIGIN} from './target-guards';
 const id=(n:number)=>String(n).padStart(8,'0')+'-1111-4111-8111-111111111111';
 function raw() {
@@ -30,5 +30,15 @@ describe('staging-only normal freshness plan',()=>{
     expect(canonicalMarker([r.fixture.initialRecord],c,c.marker)).toEqual(c.marker);
     for(const result of [[],[r.fixture.initialRecord,r.fixture.initialRecord],[{...r.fixture.initialRecord,status:'planned'}],
       [{...r.fixture.initialRecord,property_id:id(999)}]])expect(()=>canonicalMarker(result,c,c.marker)).toThrow();
+  });
+  it('allows only the predeclared known first-edit reconciliation and a unique edit101',()=>{
+    const c=freshnessConfig(raw()),first=mutationFor(c,c.marker,1);
+    const rows=[{trial:1,state:'intent',patch:first.patch,expected:first.expected},{trial:1,state:'committed',canonical:first.expected},
+      {trial:1,state:'measured',receipt:{state:'published'}}];
+    expect(reconcileObserverResume(c,rows)).toEqual(first.expected);
+    expect(()=>reconcileObserverResume(c,[...rows,{trial:2,state:'intent'}])).toThrow();
+    expect(()=>reconcileObserverResume(c,[rows[0],{...rows[1],state:'unknown'},rows[2]])).toThrow();
+    const replacement=mutationFor(c,first.expected,101);expect(replacement.operation).toBe('marker-name');
+    expect(replacement.expected.name).toMatch(/ 101$/);expect(replacement.expected.name).not.toBe(first.expected.name);
   });
 });
