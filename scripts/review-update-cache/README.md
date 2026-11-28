@@ -32,3 +32,13 @@ python3 scripts/review-update-cache/review_auth.py --operator-dir /Volumes/Fairb
 The withdrawal cohort saves the exact original `edge.site` row in an encrypted manifest, switches only to its disposable property/domain, tests published/draft separation, approved opaque media, external exclusion, unpublication, password protection and listing withdrawal, then restores the exact binding and original marker set. `--restore-only` resumes restoration from the private manifest. The auth `finish` command removes only manifest-attributed identities and rows and checks the original baseline before deleting fixture manifests.
 
 Sanitized observed outcomes are recorded in `memory/procedures/update-cache-privacy-review.jsonl`. A failed probe is evidence of its named phase, not a passed check. Browser closes and exact cleanup checks precede release of the fixture window.
+
+For the focused automatic media restoration regression, reserve an exclusive binding window and run:
+
+```sh
+python3 scripts/review-update-cache/review_restore.py --operator-dir /Volumes/FairbanksMigration/update-cache
+```
+
+This standalone cohort creates no authentication users or sessions. It first verifies the original two approved R2 objects through read-only Wrangler downloads into encrypted scratch, publishes a disposable page referencing that same approved set, withdraws access and verifies both network denial and physical R2 removal. Reapproval must receive its durable publication receipt, actual image bytes and successful automatic encoder diagnostics without a manual encoder call. It restores the exact original binding, deletes only its attributed rows, compares original identity/record baselines and checks seven original markers and two images. Unknown publication outcomes remain in the encrypted fixture manifest; the business change is never retried.
+
+The focused cohort asserts the deployed actor runtime marker, saves pre-withdraw per-ID byte hashes in its encrypted manifest, and compares recreated bytes both to that manifest and to the original encrypted baseline artifacts. Reported SQL-submit-to-receipt time includes intent registration and SQL connection setup; it is a functional phase measurement, not a commit-confirmed freshness or page-load benchmark.
