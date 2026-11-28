@@ -8,6 +8,7 @@ type Transfer = {
   headersAt?: number;
   status?: number;
   transportFailure?: 'canceled' | 'blocked' | 'other';
+  optionalPlatformTelemetry?: boolean;
   fromCache?: boolean;
   fromWorker?: boolean;
   compression?: string;
@@ -103,6 +104,8 @@ export class PageNetwork {
       const action = Object.keys(e.request.headers).some((k) => k.toLowerCase() === 'next-action');
       const transfer: Transfer = {
         category: classify(e.request.url, e.type, action),
+        optionalPlatformTelemetry:
+          URL.canParse(e.request.url) && new URL(e.request.url).pathname === '/_vercel/speed-insights/script.js',
         initiator: initiatorURL ? classify(initiatorURL) : e.initiator.type,
         start,
         bytes: [],
@@ -180,6 +183,7 @@ export class PageNetwork {
     const groups: Record<string, Totals> = {},
       dependencies: Record<string, number> = {},
       failuresByCategory: Record<string, number> = {},
+      optionalTelemetryFailures: Record<string, number> = {},
       encoded: Record<string, number> = {};
     let requests = 0,
       transferredBytes = 0,
@@ -224,6 +228,10 @@ export class PageNetwork {
         failures++;
         const key = t.category + ' ' + Math.floor(t.status / 100) + 'xx';
         failuresByCategory[key] = (failuresByCategory[key] || 0) + 1;
+        if (t.optionalPlatformTelemetry) {
+          const code = String(t.status);
+          optionalTelemetryFailures[code] = (optionalTelemetryFailures[code] || 0) + 1;
+        }
       }
       if (done && t.transportFailure) {
         const key = t.category + ' ' + t.transportFailure;
@@ -246,6 +254,7 @@ export class PageNetwork {
       serviceWorker,
       failures,
       failuresByCategory,
+      optionalTelemetryFailures,
       documentStatus: last?.status ?? null,
       documentTtfbMs: last?.response !== undefined ? Math.round(last.response - start) : null,
       firstDocumentRequestTtfbMs:
