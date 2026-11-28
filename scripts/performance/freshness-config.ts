@@ -66,12 +66,17 @@ export function canonicalMarker(value:unknown,c:FreshnessConfig,expected:Expecte
 export function reconcileObserverResume(c:FreshnessConfig,value:unknown):ExpectedMarker {
   const rows=value as {trial:number;state:string;patch?:unknown;expected?:Record<string,unknown>;
     canonical?:Record<string,unknown>;receipt?:{state?:unknown}}[];
-  if(!Array.isArray(rows)||rows.length!==3||rows.some(r=>r.trial!==1)||
-    rows.map(r=>r.state).join('|')!=='intent|committed|measured'||rows[2].receipt?.state!=='published')
-    throw Error('resume requires exactly one known committed measured edit');
-  const plan=mutationFor(c,c.marker,1),required=plan.expected;
-  if(JSON.stringify(rows[0].patch)!==JSON.stringify(plan.patch)||Object.keys(required).some(k=>
-    rows[0].expected?.[k]!==required[k as keyof ExpectedMarker]||rows[1].canonical?.[k]!==required[k as keyof ExpectedMarker]))
-    throw Error('resume canonical witness disagrees with original intent');
-  return required;
+  if(!Array.isArray(rows)||!rows.length||rows.length%3!==0||rows.length>300)
+    throw Error('resume requires complete known committed history');
+  let marker={...c.marker};
+  for(let i=0;i<rows.length;i+=3){const trial=i/3+1,batch=rows.slice(i,i+3);
+    if(batch.some(r=>r.trial!==trial)||batch.map(r=>r.state).join('|')!=='intent|committed|measured'||batch[2].receipt?.state!=='published')
+      throw Error('resume requires complete known committed history');
+    const plan=mutationFor(c,marker,trial),required=plan.expected;
+    if(JSON.stringify(batch[0].patch)!==JSON.stringify(plan.patch)||Object.keys(required).some(k=>
+      batch[0].expected?.[k]!==required[k as keyof ExpectedMarker]||batch[1].canonical?.[k]!==required[k as keyof ExpectedMarker]))
+      throw Error('resume canonical witness disagrees with original intent');
+    marker=required;
+  }
+  return marker;
 }

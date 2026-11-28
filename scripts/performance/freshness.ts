@@ -24,7 +24,7 @@ export type ClientObservation = {
 };
 export type TrialObservation = { phases: PhaseTimes; clients: ClientObservation[]; publicationRecovered?: boolean };
 export type FreshnessRow = TrialMetadata & {
-  schema: 1; method: 'freshness-interval-v2'; cohort: Cohort; arrivalClass: 'before' | 'during' | 'after' | null;
+  schema: 1; method: 'freshness-interval-v2' | 'freshness-interval-v3'; cohort: Cohort; arrivalClass: 'before' | 'during' | 'after' | null;
   route: 'landing' | 'map'; colo: string; phases: PhaseTimes; clientStarted: TimeRange;
   clientVisible: TimeRange | null; observedUntil: TimeRange; checks: ClientChecks;
   outcome: 'visible' | 'timeout' | 'failed'; phaseComplete: boolean; unchangedLargeBytes: number;
@@ -104,7 +104,7 @@ export function freshnessRows(m: TrialMetadata, input: TrialObservation): Freshn
     if (visible && visible.lowerMs > until.upperMs) throw Error('visibility occurs after observation');
     if (visible && visible.upperMs < started.lowerMs) throw Error('visibility precedes client start');
     const outcome = c.outcome === 'visible' && !visible ? 'failed' : c.outcome;
-    return { ...safe, schema: 1, method: 'freshness-interval-v2', cohort: c.cohort,
+    return { ...safe, schema: 1, method: 'freshness-interval-v3', cohort: c.cohort,
       arrivalClass: c.cohort === 'fresh' ? c.arrivalClass! : null, route: c.route, colo: c.colo,
       phases, clientStarted: started, clientVisible: visible, observedUntil: until, checks: proof, outcome,
       phaseComplete: !!phases.snapshotReady && !!phases.pointerPublished, unchangedLargeBytes: c.unchangedLargeBytes,
@@ -155,7 +155,7 @@ export function summarizeFreshness(rows: FreshnessRow[]) {
   for (const r of rows) {
     metadata(r); inSet(r.cohort, ['connected', 'fresh', 'reconnecting']); inSet(r.route, ['landing', 'map']);
     inSet(r.outcome, ['visible', 'timeout', 'failed']); checks(r.checks);
-    if (r.method !== 'freshness-interval-v2' || r.schema !== 1 || (r.colo !== 'unknown' && !/^[A-Z]{3}$/.test(r.colo))) throw Error('unknown freshness method');
+    if (!['freshness-interval-v2','freshness-interval-v3'].includes(r.method) || r.schema !== 1 || (r.colo !== 'unknown' && !/^[A-Z]{3}$/.test(r.colo))) throw Error('unknown freshness method');
     if (r.cohort === 'fresh') inSet(r.arrivalClass || '', ['before', 'during', 'after']);
     else if (r.arrivalClass !== null) throw Error('unexpected freshness arrival class');
     if (typeof r.phaseComplete !== 'boolean' || typeof r.publicationRecovered !== 'boolean' ||
@@ -191,7 +191,7 @@ export function summarizeFreshness(rows: FreshnessRow[]) {
       if (!r.clientStartToVisible || wait.lowerMs !== r.clientStartToVisible.lowerMs || wait.upperMs !== r.clientStartToVisible.upperMs)
         throw Error('freshness wait disagrees with witnesses');
     }
-    const key = [r.target, r.condition, r.cohort, r.arrivalClass || 'none', r.route, r.profile, r.location, r.colo, r.clockMode].join('|');
+    const key = [r.method,r.target, r.condition, r.cohort, r.arrivalClass || 'none', r.route, r.profile, r.location, r.colo, r.clockMode].join('|');
     const id = key + '|' + r.trial;
     if (seen.has(id)) throw Error('duplicate freshness observation'); seen.add(id);
     const group = groups.get(key) || []; group.push(r); groups.set(key, group);

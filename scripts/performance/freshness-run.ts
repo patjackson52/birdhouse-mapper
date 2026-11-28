@@ -17,20 +17,25 @@ async function main() {
   const c=freshnessConfig(JSON.parse(fs.readFileSync(filename,'utf8')));
   if(path.basename(output)!=='update-cache-freshness-final.jsonl')throw Error('new evidence filename required');
   const journalPath=path.join(path.dirname(filename),'freshness-normal-journal.jsonl');
-  let initialMarker={...c.marker};
+  let initialMarker={...c.marker},lastCommitted=0;
   const lease=path.join(path.dirname(filename),'freshness-resume-lease.json');
   if(resume){
     const records=fs.readFileSync(journalPath,'utf8').trim().split('\n').map(line=>JSON.parse(line));
-    initialMarker=reconcileObserverResume(c,records);
-    const fd=fs.openSync(lease,'wx',0o600);fs.writeSync(fd,JSON.stringify({pid:process.pid,firstTrial:2,lastTrial:101}));fs.closeSync(fd);
+    initialMarker=reconcileObserverResume(c,records);lastCommitted=records.length/3;
+    const fd=fs.openSync(lease,'wx',0o600);fs.writeSync(fd,JSON.stringify({pid:process.pid,firstTrial:lastCommitted+1,lastTrial:101}));fs.closeSync(fd);
   }
   const journal=fs.openSync(journalPath,resume?'a':'wx',0o600);
-  const evidence=fs.openSync(output,'wx',0o600);
+  if(resume&&fs.existsSync(output)){const prior=fs.readFileSync(output,'utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line));
+    const identities=new Set(prior.map(r=>r.trial+'|'+r.cohort));
+    if(prior.length!==(lastCommitted-1)*3||identities.size!==prior.length||prior.some(r=>r.target!=='update-cache'||r.trial<2||r.trial>lastCommitted||
+      !['connected','fresh','reconnecting'].includes(r.cohort)||!['freshness-interval-v2','freshness-interval-v3'].includes(r.method)))throw Error('prior evidence does not match known journal');}
+  else if(resume&&lastCommitted!==1)throw Error('known prior evidence required');
+  const evidence=fs.openSync(output,resume&&lastCommitted>1?'a':'wx',0o600);
   const save=(fd:number,value:unknown)=>{fs.writeSync(fd,JSON.stringify(value)+'\n');fs.fsyncSync(fd);};
   const stateFile=path.join(process.cwd(),'.tmp-update-cache-freshness-state.json');
   let phase='setup',activeTrial=0,terminal=false;
-  const firstTrial=resume?2:1;
-  const state=()=>fs.writeFileSync(stateFile,JSON.stringify({script:'scripts/performance/freshness-run.ts',pid:process.pid,phase,trial:activeTrial,total:firstTrial+99,normalCount:100,terminal,observedAtUtc:new Date().toISOString(),configFile:filename,evidenceFile:output})+'\n',{mode:0o600});
+  const firstTrial=resume?lastCommitted+1:1,count=resume?101-lastCommitted:100;
+  const state=()=>fs.writeFileSync(stateFile,JSON.stringify({script:'scripts/performance/freshness-run.ts',pid:process.pid,phase,trial:activeTrial,total:resume?101:100,normalCount:100,firstTrial,terminal,observedAtUtc:new Date().toISOString(),configFile:filename,evidenceFile:output})+'\n',{mode:0o600});
   state();
   const browser=await launchPreparedBrowser();
   let connected:PreparedClient|undefined,reconnecting:PreparedClient|undefined,fresh:PreparedClient|undefined;
@@ -54,7 +59,7 @@ async function main() {
     const operations:Operation[]=['marker-name','marker-name','marker-name','marker-name','marker-name',
       'marker-status','marker-status','marker-status','marker-position','marker-position'];
     for await(const row of collectIsolatedTrials({target:'update-cache',condition:'normal',profile:c.profile,location:c.location,
-      clockMode:'calibrated-events',count:100,firstTrial,operationCycle:operations},async m=>{
+      clockMode:'calibrated-events',count,firstTrial,operationCycle:operations},async m=>{
       activeTrial=m.trial;phase='arming';state();
       const plan=mutationFor(c,marker,m.trial);
       if(plan.operation!==m.operation)throw Error('declared operation cycle changed');
@@ -128,7 +133,7 @@ async function main() {
         clients:[observe(connected!,connectedResult,'connected',connectedStart,connectedUntil,matches[0]),observe(fresh,freshResult,'fresh',freshStart,freshUntil,matches[1]),observe(reconnecting!,reconnectResult,'reconnecting',reconnectStart,reconnectUntil,matches[2])]};
       save(journal,{trial:m.trial,state:'measured',offlineSince:reconnectOfflineStart,receipt});
       await fresh.close();fresh=undefined;phase='trial-complete';state();
-      const completed=m.trial-firstTrial+1;
+      const completed=resume?m.trial-1:m.trial;
       if(completed%10===0)process.stderr.write('Measured '+completed+'/100 intended normal cases (through unique edit '+m.trial+').\n');
       return observation;
     }))save(evidence,row);

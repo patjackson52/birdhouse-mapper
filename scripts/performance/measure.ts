@@ -479,6 +479,7 @@ async function main() {
             target: c.target,
             ...(c.series ? { series: c.series } : {}),
             ...(c.publicCriterion ? { publicCriterion: c.publicCriterion } : {}),
+            ...(c.publicCriterion ? { publicAuthorityObserver: 'native-current-nonce-v1' } : {}),
             ...(['experiment', 'update-cache'].includes(c.target)
               ? { databaseMinCU: c.minCU, databaseMaxCU: c.maxCU, projectionVersion: c.projectionVersion }
               : {}),

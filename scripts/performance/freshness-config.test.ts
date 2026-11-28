@@ -41,4 +41,14 @@ describe('staging-only normal freshness plan',()=>{
     const replacement=mutationFor(c,first.expected,101);expect(replacement.operation).toBe('marker-name');
     expect(replacement.expected.name).toMatch(/ 101$/);expect(replacement.expected.name).not.toBe(first.expected.name);
   });
+  it('reconciles every known edit through48 and cannot replay or skip an intent',()=>{
+    const c=freshnessConfig(raw()),rows:unknown[]=[];let marker=c.marker;
+    for(let trial=1;trial<=48;trial++){const plan=mutationFor(c,marker,trial);rows.push(
+      {trial,state:'intent',patch:plan.patch,expected:plan.expected},{trial,state:'committed',canonical:plan.expected},
+      {trial,state:'measured',receipt:{state:'published'}});marker=plan.expected;}
+    expect(reconcileObserverResume(c,rows)).toEqual(marker);
+    expect(()=>reconcileObserverResume(c,rows.slice(3))).toThrow();
+    expect(()=>reconcileObserverResume(c,[...rows,{trial:49,state:'unknown'}])).toThrow();
+    expect(mutationFor(c,marker,49).expected).not.toEqual(marker);
+  });
 });

@@ -94,4 +94,12 @@ describe('sanitized freshness clock and cohort support', () => {
     rows[0].commitToVisible.lowerMs = 0;
     expect(() => summarizeFreshness(rows)).toThrow();
   });
+  it('keeps timestamp and exact-request-nonce observer strata distinct',()=>{
+    const old=freshnessRows(meta,input()).map(r=>({...r,method:'freshness-interval-v2' as const}));
+    const next=freshnessRows({...meta,trial:2},input());
+    const groups=summarizeFreshness([...old,...next]);
+    expect(groups).toHaveLength(6);expect(groups.every(g=>g.n===1)).toBe(true);
+    expect(groups.some(g=>g.group.startsWith('freshness-interval-v2|'))).toBe(true);
+    expect(groups.some(g=>g.group.startsWith('freshness-interval-v3|'))).toBe(true);
+  });
 });
