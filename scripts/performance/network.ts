@@ -5,7 +5,9 @@ type Transfer = {
   initiator: string;
   start: number;
   end?: number;
+  headersAt?: number;
   status?: number;
+  transportFailure?: 'canceled' | 'blocked' | 'other';
   fromCache?: boolean;
   fromWorker?: boolean;
   compression?: string;
@@ -86,8 +88,16 @@ export class PageNetwork {
       const previous = this.active.get(e.requestId);
       if (previous && e.redirectResponse) {
         previous.end = start;
+        previous.headersAt = start;
         previous.status = e.redirectResponse.status;
         previous.transferred = e.redirectResponse.encodedDataLength;
+        if (previous.category === 'document') {
+          const doc = this.docs.findLast((d) => d.started === previous.start);
+          if (doc) {
+            doc.response = start;
+            doc.status = e.redirectResponse.status;
+          }
+        }
       }
       const initiatorURL = e.initiator.url || e.initiator.stack?.callFrames?.[0]?.url;
       const action = Object.keys(e.request.headers).some((k) => k.toLowerCase() === 'next-action');
@@ -104,6 +114,7 @@ export class PageNetwork {
     cdp.on('Network.responseReceived', (e) => {
       const t = this.active.get(e.requestId);
       if (!t) return;
+      t.headersAt = this.offset + e.timestamp * 1000;
       t.fromCache ||= e.response.fromDiskCache || e.response.fromPrefetchCache;
       t.fromWorker = e.response.fromServiceWorker;
       t.status = e.response.status;
@@ -156,7 +167,10 @@ export class PageNetwork {
     });
     cdp.on('Network.loadingFailed', (e) => {
       const t = this.active.get(e.requestId);
-      if (t) t.end = this.offset + e.timestamp * 1000;
+      if (t) {
+        t.end = this.offset + e.timestamp * 1000;
+        t.transportFailure = e.canceled ? 'canceled' : e.blockedReason ? 'blocked' : 'other';
+      }
       this.active.delete(e.requestId);
     });
   }
@@ -165,6 +179,7 @@ export class PageNetwork {
       edgeResponses: Record<string, number> = {};
     const groups: Record<string, Totals> = {},
       dependencies: Record<string, number> = {},
+      failuresByCategory: Record<string, number> = {},
       encoded: Record<string, number> = {};
     let requests = 0,
       transferredBytes = 0,
@@ -173,6 +188,7 @@ export class PageNetwork {
       if (t.start < start || t.start > stop) continue;
       requests++;
       const done = t.end !== undefined && t.end <= stop;
+      const headersReceived = t.headersAt !== undefined && t.headersAt <= stop;
       const bytes =
         done && t.transferred !== undefined
           ? t.transferred
@@ -190,24 +206,32 @@ export class PageNetwork {
       group.count++;
       group.bytes += bytes;
       group.pending += Number(!done);
-      group.cache += Number(!!t.fromCache);
-      group.worker += Number(!!t.fromWorker);
+      group.cache += Number(headersReceived && !!t.fromCache);
+      group.worker += Number(headersReceived && !!t.fromWorker);
       group.lastMs = Math.max(group.lastMs, Math.round(Math.min(t.end ?? stop, stop) - start));
       const dependency = t.initiator + ' → ' + t.category;
       dependencies[dependency] = (dependencies[dependency] || 0) + 1;
-      if (t.cachePolicy) {
+      if (headersReceived && t.cachePolicy) {
         const key = t.category + ' ' + t.cachePolicy;
         cachePolicies[key] = (cachePolicies[key] || 0) + 1;
       }
-      if (t.edgeCache) {
+      if (headersReceived && t.edgeCache) {
         const key = t.category + ' ' + t.edgeCache;
         edgeResponses[key] = (edgeResponses[key] || 0) + 1;
       }
-      if (t.compression) encoded[t.compression] = (encoded[t.compression] || 0) + 1;
-      if (t.status && t.status >= 400) failures++;
+      if (headersReceived && t.compression) encoded[t.compression] = (encoded[t.compression] || 0) + 1;
+      if (headersReceived && t.status && t.status >= 400) {
+        failures++;
+        const key = t.category + ' ' + Math.floor(t.status / 100) + 'xx';
+        failuresByCategory[key] = (failuresByCategory[key] || 0) + 1;
+      }
+      if (done && t.transportFailure) {
+        const key = t.category + ' ' + t.transportFailure;
+        failuresByCategory[key] = (failuresByCategory[key] || 0) + 1;
+      }
     }
-    const docs = this.docs.filter((d) => d.started >= start && d.started <= stop);
-    const last = docs.findLast((d) => d.response !== undefined);
+    const docs = this.docs.filter((d) => d.started >= start && d.response !== undefined && d.response <= stop);
+    const first = docs[0], last = docs.at(-1);
     const sw = this.workerTransfers.filter((w) => w.start >= start && w.start <= stop);
     const serviceWorker = {
       requests: sw.length,
@@ -221,8 +245,13 @@ export class PageNetwork {
       transferredBytes,
       serviceWorker,
       failures,
+      failuresByCategory,
       documentStatus: last?.status ?? null,
       documentTtfbMs: last?.response !== undefined ? Math.round(last.response - start) : null,
+      firstDocumentRequestTtfbMs:
+        first?.response !== undefined ? Math.round(first.response - first.started) : null,
+      lastDocumentRequestTtfbMs:
+        last?.response !== undefined ? Math.round(last.response - last.started) : null,
       groups,
       dependencies,
       encodings: encoded,
