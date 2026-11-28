@@ -8,6 +8,7 @@ interface Row {
   cache: string;
   chromium: string;
   ready: boolean;
+  scopeClean?: boolean;
   readyMs: number;
   milestonesMs: Record<string, number>;
   clickToReadyMs: number | null;
@@ -39,7 +40,7 @@ async function main() {
     }
   }
   for (const [key, rows] of Array.from(groups)) {
-    const ok = rows.filter((r) => r.ready);
+    const ok = rows.filter((r) => r.ready && r.scopeClean !== false);
     const metric = (f: (r: Row) => number | null | undefined) =>
       describe(ok.map(f).filter((v): v is number => typeof v === 'number' && Number.isFinite(v)));
     const milestones = Object.fromEntries(

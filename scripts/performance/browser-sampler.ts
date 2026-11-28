@@ -108,16 +108,15 @@
       if (markerCount === settings.expected && tileCoverage >= 6 && interactive) mark('mapReady');
     }
     if (settings.member && !marks.member && location.pathname === '/org/members') {
-      if (
-        Array.from(document.querySelectorAll('td,li,p,span,div')).some(
-          (el) =>
-            !el.childElementCount &&
-            el.textContent?.trim() === settings.member &&
-            el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
-            el.getClientRects().length > 0,
-        )
-      )
-        mark('member');
+      const memberRow = Array.from(document.querySelectorAll('table tbody tr,[data-perf-member-row]')).find(
+        (row) =>
+          row.checkVisibility({ visibilityProperty: true, opacityProperty: true }) &&
+          row.getClientRects().length > 0 &&
+          Array.from(row.querySelectorAll('td,span,p,div')).some(
+            (cell) => !cell.childElementCount && cell.textContent?.trim() === settings.member,
+          ),
+      );
+      if (memberRow) mark('member');
     }
     if (!marks.mapReady && !marks.member) requestAnimationFrame(() => frame(token));
   };

@@ -98,19 +98,23 @@ function configuration(): Config {
   return c;
 }
 
-function coldProof() {
+function coldProof(target: Config['target']) {
   if (!cold) return null;
   const p = JSON.parse(fs.readFileSync(process.env.PERF_COLD_PROOF_FILE!, 'utf8'));
   const measured = Date.parse(p.observedAtUtc);
   if (
+    p.target !== target ||
     p.trial !== Number(options.trial) ||
     p.appActive !== 0 ||
     p.appIdle !== 0 ||
     p.apiActive !== 0 ||
     p.apiIdle !== 0 ||
     p.databaseIdle !== true ||
+    p.coldReady !== true ||
+    p.otherRevisionsDrained !== true ||
     !Number.isFinite(measured) ||
     measured > Date.now() ||
+    Date.now() - measured > 120000 ||
     !p.commonZeroUtc ||
     !p.suspendFinishedUtc ||
     !(Date.parse(p.commonZeroUtc) <= measured) ||
@@ -137,13 +141,58 @@ const mapNav = 'a[href="/map"],a[href^="/map?"],[data-perf-map-link]';
 const hero =
   '[data-perf-visual],main [style*="background-image"],main section[class*="hero"] img,main img[fetchpriority="high"]';
 
+function blockedPatterns(c: Config) {
+  const source =
+    c.target === 'production'
+      ? []
+      : ['fairbankseagle.org', '*.fairbankseagle.org', '*.supabase.co', '*.vercel.app'];
+  const former =
+    c.target === 'experiment'
+      ? [
+          'fairbanks-eagle-staging.pages.dev',
+          '*.fairbanks-eagle-staging.pages.dev',
+          '*fairbanks-compat-staging-*.run.app',
+          '*fairbanks-stage-*.run.app',
+        ]
+      : [];
+  const patterns = [...source, ...former, ...(c.additionalBlockedHosts || [])];
+  if (patterns.some((p) => !/^[a-z0-9.*-]+$/.test(p))) throw Error('invalid hostname pattern');
+  return patterns;
+}
+function forbiddenDependency(raw: string, patterns: RegExp[]) {
+  try {
+    const u = new URL(raw);
+    if (patterns.some((p) => p.test(u.hostname))) return true;
+    const nested = u.pathname === '/_next/image' ? u.searchParams.get('url') : null;
+    return !!nested && patterns.some((p) => p.test(new URL(nested, u.origin).hostname));
+  } catch {
+    return false;
+  }
+}
 async function contextFor(browser: Awaited<ReturnType<typeof chromium.launch>>, config: Config) {
   const mobile = profile === 'mobile4g';
+  const globs = blockedPatterns(config);
+  const matchers = globs.map(
+    (s) =>
+      new RegExp(
+        '^' +
+          s
+            .split('*')
+            .map((part) => part.replaceAll('.', '\\.'))
+            .join('.*') +
+          '$',
+        'i',
+      ),
+  );
+  const forbiddenTimes: number[] = [];
   const ctx: BrowserContext = await browser.newContext(
     mobile
       ? { ...devices['Pixel 7'], viewport: { width: 393, height: 851 }, acceptDownloads: false }
       : { viewport: { width: 1150, height: 850 }, deviceScaleFactor: 1, acceptDownloads: false },
   );
+  ctx.on('request', (r) => {
+    if (forbiddenDependency(r.url(), matchers)) forbiddenTimes.push(Date.now());
+  });
   if (scenario === 'protected') await ctx.addCookies(config.cookies!);
   const settings = {
     expected: config.expectedMarkers,
@@ -152,6 +201,29 @@ async function contextFor(browser: Awaited<ReturnType<typeof chromium.launch>>, 
     visual: config.visualSelector || hero,
     nav: config.mapNavSelector || mapNav,
   };
+  const feedbackTimes: number[] = [];
+  if (scenario.endsWith('sign-in')) {
+    await ctx.exposeBinding('__perfFeedback', (source, t: number) => {
+      if (
+        source.frame === source.page.mainFrame() &&
+        new URL(source.frame.url()).origin === config.origin &&
+        Number.isFinite(t)
+      )
+        feedbackTimes.push(t);
+    });
+    await ctx.addInitScript({
+      content: `if (window===window.top && location.origin===${JSON.stringify(config.origin)}) {
+      document.addEventListener('DOMContentLoaded', () => {
+        const status=document.querySelector('#wake-status,[data-perf-wake-feedback]');
+        if(!status)return;
+        new MutationObserver(()=>requestAnimationFrame(()=>{
+          if(status.textContent.trim() && status.checkVisibility({visibilityProperty:true,opacityProperty:true}) && status.getBoundingClientRect().height>0)
+            window.__perfFeedback(performance.timeOrigin+performance.now());
+        })).observe(status,{childList:true,subtree:true,characterData:true});
+      },{once:true});
+    }`,
+    });
+  }
   await ctx.addInitScript({
     content:
       'if(window===window.top && location.origin===' +
@@ -167,12 +239,10 @@ async function contextFor(browser: Awaited<ReturnType<typeof chromium.launch>>, 
   const net = new PageNetwork(cdp, ctx);
   await cdp.send('Network.enable');
   // CDP blocked URL patterns preserve the normal HTTP cache; Playwright route interception disables it.
-  const noSource =
-    config.target === 'production'
-      ? []
-      : ['*://fairbankseagle.org/*', '*://*.fairbankseagle.org/*', '*://*.supabase.co/*', '*://*.vercel.app/*'];
-  const extra = (config.additionalBlockedHosts || []).map((h) => '*://' + h + '/*');
-  if (noSource.length || extra.length) await cdp.send('Network.setBlockedURLs', { urls: [...noSource, ...extra] });
+  if (globs.length)
+    await cdp.send('Network.setBlockedURLs', {
+      urls: globs.flatMap((h) => ['*://' + h + '/*', '*/_next/image?*' + h + '*']),
+    });
   if (mobile) {
     await cdp.send('Network.emulateNetworkConditions', {
       offline: false,
@@ -183,7 +253,7 @@ async function contextFor(browser: Awaited<ReturnType<typeof chromium.launch>>, 
     });
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   }
-  return { ctx, page, net, cdp };
+  return { ctx, page, net, cdp, feedbackTimes, forbiddenTimes, matchers };
 }
 
 async function navigate(page: Page, config: Config, route: string) {
@@ -198,9 +268,8 @@ function aggregateMarks(readings: Readings, start: number) {
   );
 }
 
-async function runScenario(instance: Awaited<ReturnType<typeof contextFor>>, c: Config) {
-  const { net, page, cdp } = instance;
-  const start = Date.now();
+async function runScenario(instance: Awaited<ReturnType<typeof contextFor>>, c: Config, start: number) {
+  const { net, page, cdp, feedbackTimes } = instance;
   let clickAt: number | null = null,
     landing: Record<string, number> | null = null,
     clickRead: Readings | undefined;
@@ -297,14 +366,35 @@ async function runScenario(instance: Awaited<ReturnType<typeof contextFor>>, c: 
   }
   // Capture a fixed trailing window on every scenario to expose deferred work.
   await wait(Math.max(0, end + 2000 - Date.now()));
+  const forbiddenRequests = instance.forbiddenTimes.filter((t) => t >= start && t <= Date.now()).length;
+  const forbiddenImageRefs =
+    c.target !== 'experiment'
+      ? 0
+      : await page.evaluate<number>(`(()=>{
+    const rules=${JSON.stringify(instance.matchers.map((r) => r.source))}.map(s=>new RegExp(s,'i'));
+    const bad=raw=>{try{const u=new URL(raw,location.href);if(rules.some(r=>r.test(u.hostname)))return true;
+      const nested=u.pathname==='/_next/image'?u.searchParams.get('url'):null;return !!nested&&rules.some(r=>r.test(new URL(nested,u.origin).hostname));}
+      catch{return false;}};
+    return Array.from(document.images).filter(img=>bad(img.currentSrc||img.src)).length;
+  })()`);
   return {
     ready: true,
+    scopeClean: !forbiddenRequests && !forbiddenImageRefs,
+    forbiddenRequests,
+    forbiddenImageRefs,
     panResponseMs,
     firstRequestUtc: new Date(start).toISOString(),
     readyMs: rounded(end - start),
     milestonesMs: aggregateMarks(read, start),
     landing,
     clickOffsetMs: clickAt === null ? null : clickAt - start,
+    wakeFeedbackAfterClickMs:
+      clickAt === null
+        ? null
+        : (() => {
+            const t = feedbackTimes.find((t) => t >= clickAt && t <= end);
+            return t === undefined ? null : rounded(t - clickAt);
+          })(),
     clickToReadyMs: clickAt === null ? null : rounded(end - clickAt),
     clickMilestonesMs: clickAt && clickRead ? aggregateMarks(clickRead, clickAt) : null,
     markerCount: read.markerCount,
@@ -317,13 +407,11 @@ async function runScenario(instance: Awaited<ReturnType<typeof contextFor>>, c: 
 
 async function main() {
   const c = configuration(),
-    proof = coldProof();
+    proof = coldProof(c.target);
   let failed = false;
   const args = ['--disable-breakpad'];
-  if (c.target !== 'production')
-    args.push(
-      '--host-resolver-rules=MAP fairbankseagle.org ~NOTFOUND,MAP *.fairbankseagle.org ~NOTFOUND,MAP *.supabase.co ~NOTFOUND,MAP *.vercel.app ~NOTFOUND',
-    );
+  const denied = blockedPatterns(c);
+  if (denied.length) args.push('--host-resolver-rules=' + denied.map((h) => 'MAP ' + h + ' ~NOTFOUND').join(','));
   const browser = await chromium.launch({ headless: true, args });
   try {
     for (let i = 1; i <= runs; i++) {
@@ -344,15 +432,25 @@ async function main() {
             chromium: browser.version(),
             proof,
           };
+          const start = Date.now();
           try {
-            console.log(JSON.stringify({ ...base, ...(await runScenario(instance, c)) }));
+            const result = await runScenario(instance, c, start);
+            console.log(JSON.stringify({ ...base, ...result }));
+            if (!result.scopeClean) failed = true;
           } catch {
-            console.log(JSON.stringify({ ...base, ready: false, reason: 'navigation-or-readiness-failed' }));
+            console.log(JSON.stringify({
+              ...base,
+              firstRequestUtc: new Date(start).toISOString(),
+              elapsedMs: Date.now() - start,
+              ready: false,
+              reason: 'navigation-or-readiness-failed',
+            }));
             failed = true;
             break;
           }
         }
       } finally {
+        if (scenario === 'protected') c.cookies = await instance.ctx.cookies(c.origin);
         await instance.ctx.close();
       }
     }

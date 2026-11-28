@@ -38,7 +38,7 @@ async function main() {
           : p === '/login'
             ? '<input type="email">'
             : p === '/org/members' && req.headers.cookie?.includes('fixture=valid')
-              ? '<p>' + syntheticMember + '</p>'
+              ? '<table><tbody><tr><td>' + syntheticMember + '</td></tr></tbody></table>'
               : 'unavailable';
     res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' });
     res.end('<!doctype html><meta name="viewport" content="width=device-width">' + body);
