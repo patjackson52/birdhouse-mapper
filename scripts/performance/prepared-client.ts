@@ -119,6 +119,8 @@ export function installPreparedProbe(options: { property: string }) {
   function sample() {
     pendingFrame=false;
     const p=current, a=applied, d=data, root=document.documentElement;
+    // A waitUntil:commit poll can precede creation of the document's <html>.
+    if(!root){checks=empty();visibleAt=null;return;}
     const proof=networks.get(currentNonce);
     const currentChecked=!!p&&!!proof&&same(proof,p)&&same(requestModes.get(p.manifest)??null,p);
     const versionMatched=!!p && same(p,a) && root.dataset.publicVersion===p.revision &&

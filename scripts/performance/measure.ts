@@ -55,6 +55,7 @@ const appCold = options.infra === 'app-cold-db-active';
 const preparedAsleep = options.infra === 'prepared-asleep';
 const cold = options.infra === 'cold' || appCold;
 const runs = Number(options.runs || (cold ? 1 : 5));
+const pairOffset = Number(options.pairOffset || 0);
 const cachePair = options.pair !== 'no';
 const readyTimeout = 90000;
 const sampler = ts.transpileModule(fs.readFileSync(path.join(__dirname, 'browser-sampler.ts'), 'utf8'), {
@@ -86,6 +87,9 @@ function configuration(): Config {
   const u = new URL(c.origin);
   if (u.origin !== c.origin || u.username || u.password) throw Error('origin');
   assertBrowserScope(c, scenario);
+  if (options.pairOffset && (c.target !== 'update-cache' || c.series !== 'update-cache-final' ||
+      !Number.isInteger(pairOffset) || pairOffset < 0 || pairOffset + runs > 5))
+    throw Error('final pair continuation labels');
   if (preparedAsleep && (c.target !== 'update-cache' || c.series !== 'update-cache-final' ||
       !['landing','direct-map'].includes(scenario) || !Number.isInteger(Number(options.trial)) || Number(options.trial) < 1 ||
       !process.env.PERF_COLD_PROOF_FILE)) throw Error('shared asleep backend episode requires scoped provider proof');
@@ -494,7 +498,7 @@ async function main() {
             infra: options.infra,
             ...(preparedAsleep ? { backendEpisode: 'shared-natural-idle-prepared-reads', independentWakeTrial: false } : {}),
             cache,
-            pairIndex: i,
+            pairIndex: i + pairOffset,
             chromium: browser.version(),
             ...(options.visualCriterion ? { visualCriterion: options.visualCriterion } : {}),
             ...(options.sampleRole ? { sampleRole: options.sampleRole } : {}),
