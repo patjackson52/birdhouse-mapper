@@ -1,0 +1,145 @@
+# Version B original-interface cache
+
+Status: active implementation/review, November28,2026. Version B now runs the
+original Next interface through its live origin; prepared full-interface caching
+is UNPROVEN. Production traffic and
+DNS are unchanged. No merge or cutover is permitted on the strength of the old
+reduced-interface timings.
+
+The active objective is to preserve the production interface and full
+functionality, serve prepared cached public content, regenerate on writes and
+review consistency, generation/update times and feasibility. The reduced-view
+evidence does not establish full-interface parity. Source/runtime review and
+implementation are in progress.
+
+Worktree `fairbanks-ui-cache`, branch `perf/full-ui-cache-20261128`, base
+`82a75175`. Existing checkouts, environments and draft PR340 remain preserved.
+Raw diagnostics/anonymous rendered documents are encrypted under
+`/Volumes/FairbanksMigration/ui-cache`, never committed or printed.
+
+## Verified findings
+
+- The production components are still present: HomeMapView/MapView, DetailPanel
+  and MultiSnapBottomSheet, PuckPageRenderer/PuckRootRenderer, the original
+  navigation and CSS. The replacement should use these components.
+- RootLayout uses config plus auth state; ordinary arbitrary HTML responses are
+  unsafe as shared cache inputs. Next documents/RSC/actions are distinct request
+  variants. Cookie/draft/action/RSC requests must bypass document reuse.
+- HomeMapView fetches data after hydration. HTML caching alone leaves the
+  backend-dependent map startup. Geometry and knowledge components also use
+  backend read actions.
+- The retained clone's actual config has three published Puck pages, including
+  KnowledgeEmbed. Legend, quick-add and list controls are
+  disabled in org settings. The reduced UI ignored these details.
+- Correction: the initial inventory incorrectly classified `custom_map` as
+  present because JavaScript reports `typeof null === 'object'`. A subsequent
+  read-only query of the pinned organization's actual default property confirms
+  `custom_map IS NULL`, and the default property matches the migration inventory.
+  The native map correctly uses tiles without an image overlay in this dataset.
+- In one read-only REPEATABLE READ inventory, anonymous RLS returned7 items,
+  5 item types,17 photos,0 updates,4 update types,3 entities and1 entity type;
+  custom/update fields0. Cached owner/private data is not a valid substitute for
+  this public view. The initial diagnostic query had an ambiguous config column,
+  was corrected without any write, and its failure remains encrypted.
+- The old publication-trigger list omits dependencies required for full detail
+  and knowledge views. Extend capture before claiming automatic full-UI updates.
+- Actual anonymous native Next documents were fetched from the guarded existing
+  staging web origin: home200/66,836bytes and map200/47,336bytes, both complete
+  hydrated HTML without the alternate full-map link. Diagnostic request times
+  were13,408ms then615ms; no provider gating or browser readiness measurement was
+  done, so these are not cold/warm performance benchmarks. Both responses set
+  x-tenant-source/setup_done cookies. The ordinary capture guard correctly
+  rejects them; a deliberate authenticated publisher must produce a cookie-free
+  public render rather than strip arbitrary visitors' session responses.
+
+## Proposed route and evidence needed
+
+[ADR0016](../../docs/adr/0016-cache-original-next-interface.md) records the
+same-component document/public-data approach and alternatives. Current
+[OpenNext](https://opennext.js.org/cloudflare) does not support Next14, so moving
+the framework runtime is not a prerequisite for this proof.
+
+## Original interface restored on B
+
+Commit `6fd126b8` adds `PUBLIC_DOCUMENT_MODE=origin`, bypassing the reduced
+renderer for ordinary application requests. Worker version
+`94ea347b-3cc2-452b-b148-6fa59c8eec96` is deployed at
+[version B](https://fairbanks-eagle-update-cache.patjackson52.workers.dev).
+The Next/API revisions are unchanged. Private routing, publication protocol,
+account-bound offline fallback and immutable asset routing remain present.
+This is an origin-backed baseline, not a completed full-interface cache.
+
+Fresh-context Chromium checks at `2026-11-28T23:24:07Z`, on 393×851 mobile and
+1440×1000 desktop, verified HTTP200 map/home/login documents, seven markers,
+loaded detail photos, working fullscreen/escape and no page exceptions. Clicking
+the marker's visible child opens the original mobile bottom sheet and carousel;
+desktop uses its original detail layout. A keyboard-only Leaflet popup probe
+did not open the sheet, so it was not counted as sheet acceptance. The old
+"Full site" and "Full map & layers" document links are absent. Screenshots and
+raw browser evidence remain encrypted; sanitized results are alongside this
+report. Login-page rendering is not a new authenticated-flow acceptance run.
+
+An initial diagnostic saw three HTTP errors: absent Vercel speed-insights404,
+an anonymous REST single-row406 and anonymous auth/user403. There were no page
+exceptions. These do not establish backend-independent loading or full cache
+parity. The maintenance block in native item details also proves that the public
+dependency inventory must include maintenance projects and assignments; the
+nine-table reader below is not yet a complete original-UI dataset.
+
+## Cache foundations and limits
+
+The new document boundary admits only ordinary anonymous HTML requests and
+known public routes, preserving map item links. It rejects cookies/auth,
+actions, RSC/prefetch variants, drafts, ranges and unknown query variants.
+Capture bounds the stream, requires complete hydrated Next HTML, rejects
+cookie-setting/error/redirect responses and preserves original bytes plus hash.
+The bounded Node render handoff isolates concurrent generations with random,
+short-lived tokens, removes failed/completed entries and limits in-flight work.
+Only an explicit feature flag activates captured config and anonymous root
+rendering; ordinary requests retain existing behavior. The flag is disabled in
+the deployed Next service. Fourteen document, render-lifetime and anonymous-reader
+regressions pass, and the repository suite passed1615 tests in226 files.
+Application and edge TypeScript,22 edge routing tests and8 gateway tests pass.
+The Next production build also passes using the isolated B backend configuration;
+its complete log is retained only on the encrypted volume.
+These are foundation checks, not full prepared-interface publication acceptance.
+
+The bounded anonymous reader uses explicit field projections, fixed tenant
+scope, exact pagination counts and a maximum of four concurrent reads. Each
+response is bounded before parsing and the combined dataset is bounded. It
+rejects stateful responses and removes custom values whose definitions are not
+anonymous-readable. Three real read-only captures took1272,1198 and1272ms, each
+with unchanged source revision and the counts above. Provider warmth was not
+controlled; these are capture diagnostics, not page or propagation benchmarks.
+
+The candidate dependency-trigger/grant SQL passed a transactional DDL rollback
+on the isolated clone: trigger count and capture-function definition were
+unchanged afterward, with zero business mutations. It has NOT been applied
+persistently. Deploy the gateway's signup/profile fencing before applying it.
+Add maintenance dependencies and complete the public projection inventory first.
+
+Remaining required work:
+
+1. Capture a coherent public configuration/read dataset using actual anonymous
+   RLS and explicit columns; include all published dependencies, eligible public
+   media and separately versioned geometry. Never include private updates,
+   grants, sessions, drafts or signed-file authority in shared artifacts.
+2. Feed that data to the original React components, including configured custom
+   map, mobile bottom sheet, controls, knowledge, navigation and file viewers.
+   Preserve private/account-bound offline workflows and live authorized writes.
+3. Generate original Next documents and build assets through an authenticated
+   publisher; publish complete data/documents/assets atomically with the current
+   version. Prevent stale builds, mixed revisions and older completion rollback.
+4. Capture every supported dependency write, retain once-only business commands,
+   durable retry and explicit commit-vs-publication status. Verify withdrawal and
+   visibility changes fail closed. Do not rely on ordinary TTL expiry.
+5. Deploy only to isolated version B staging, verify original-vs-cached visual
+   and functional parity on desktop/mobile, and test stale HTML/RSC/build state,
+   new/reconnecting clients, failures, races, login/roles/edits/files/offline.
+6. Measure generation from scratch, warm/cold update rebuild, upload/pointer
+   publication, client-visible freshness and complete-map readiness separately.
+   Reassess cost and first-write-after-idle behavior from actual measurements.
+
+Feasibility is plausible for this infrequently edited site, but full original
+interface parity, full-cache consistency and regeneration latency remain
+unverified. Keep the goal active until the real version B proves these gates.
