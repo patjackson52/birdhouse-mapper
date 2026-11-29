@@ -19,18 +19,31 @@ Pre-cutover checkpoint: PR342 is also merged on main at
 package, migration dry-run and Vercel integration checks. The prepared production
 Worker is version `0c52d5ec-1444-457f-be03-5e2b2c2a340f`, built from that merged
 head's code at `a2a94492`. No custom domains are attached. Its public SQL scope is
-eligible with0 open intents,73 objects in7 buckets and no temporary restore ledger.
-The production Next web service and final mail/OAuth configuration remain pending.
+eligible with 0 open intents, 73 objects in 7 buckets and no temporary restore ledger.
+The production Next web service is now deployed privately at revision
+`fairbanks-production-00001-mbf`, with image digest
+`sha256:2efa87620789f770bd29b880b56f167d382ea55d08b6b040eda9fdafb4f592c0`
+from merged source `d59f862c`. The original Drive picker public client is preserved;
+the production native browser flag is enabled. Final mail/API configuration and
+actual-domain verification remain pending.
+Private web preflight confirms unauthenticated, missing-origin-secret and wrong-host
+requests are denied; an identity-authorized, correctly guarded Next static manifest
+returns 200. The built SW includes the production hostname. Its HTTP route and full
+application still need verification after API activation: middleware currently
+requires the deliberately IAM-private API. This is not a live-site readiness claim.
 
 No source write freeze has been applied. Supabase remains authoritative and its
 Pro subscription is intact. A final consistent source comparison/reconciliation
 and one-writer boundary are required before DNS changes. Public DNS was rechecked:
 www still targets Vercel, the apex still resolves to its Vercel address, both
-website records have300-second TTLs, and authoritative DNS is already Cloudflare.
-Cloudflare's browser sign-in is at a physical security-key check; Vercel requires
-its authenticator check. The separate production OAuth client is prepared but has
-not been created. Real SMTP credentials are still required. These inputs block
-cutover and the Vercel account-wide billing audit; no billing downgrade occurred.
+website records have 300-second TTLs, and authoritative DNS is already Cloudflare.
+Vercel browser and CLI authentication are confirmed. Cloudflare's dashboard
+currently returns a provider rate-limit page after waiting and retrying; the
+existing API credential still lacks DNS/billing read access. The separate production
+OAuth client has been created and its generated secret retained only in encrypted
+operator storage and Secret Manager version 2. Google's invalid-code preflight
+returns `invalid_grant`, confirming the new credentials are accepted. Real SMTP
+and DNS backup/access still block cutover. No billing downgrade occurred.
 
 The source was reached using Supabase CLI temporary credentials with verified
 TLS and explicit `SET ROLE postgres` inside read-only sessions. No source password
@@ -68,7 +81,7 @@ reads return200, including7 markers. Google/email login and signup are disabled
 in this private bootstrap revision. Do not grant public invocation in this state.
 The source contains1 organization,3 accounts and no other active custom domain.
 
-All73 archived objects are restored in7 Storage buckets with source metadata and
+All73 archived objects are restored in 7 Storage buckets with source metadata and
 policies verified. Anonymous public downloads and server-authorized private
 reads matched the archived SHA-256 hashes. Both public-path and authenticated-path
 anonymous requests for a private object were denied. A short-lived signed private
@@ -83,26 +96,53 @@ The offline SQL guard, SW native document/media routing, account publication
 watcher, and media publisher include the exact approved production target.
 Production and B offline reopening/withdrawal behavior pass the same isolated
 HTTPS Chromium fixture. Actual-domain browser checks are still pending.
-Application TypeScript and1,675 tests pass; edge TypeScript and23 routing checks
+Application TypeScript and1,675 tests pass; edge TypeScript and 23 routing checks
 pass. No caching protocol or interface redesign is included in these host changes.
 
-Pending external access/settings: Vercel dashboard/CLI authentication and
-account-wide billing audit; Cloudflare dashboard authentication or a DNS-scoped
-credential; approval to create the prepared separate production Google OAuth client;
-and working production SMTP credentials. Supabase's default hosted mailer cannot
-be reused as arbitrary SMTP, and staging's captured inbox must not be used for
-real signup/recovery. The available Infisical Resend key was rejected.
-The source configuration's exported Google credential also returned Google's
-`invalid_client` preflight response. It must not be reused: its prepared production
-Secret Manager version1 is disabled. The original Google client was not modified.
-A separate "Fairbanks Eagle Cloudflare Production" Web client is prepared in the
-existing `fairbanks-eagle` Google project, with exact www origin and production
-API callback, pending the required browser action-time confirmation. Its generated
-secret must go directly to the encrypted volume and Secret Manager. The earlier
-request to save additions to the original client is superseded. Basic Google
+Pending external access/settings: working production SMTP, Cloudflare dashboard
+access after its provider rate limit, DNS backup and exact rollback, and final
+actual-domain acceptance. Supabase's default hosted mailer cannot be reused as
+arbitrary SMTP, and staging's captured inbox must not be used for real
+signup/recovery. The available Infisical Resend key was rejected. Cloudflare's
+[Email Service pricing](https://developers.cloudflare.com/email-service/platform/pricing/)
+includes 3,000 outbound messages per account per month on Workers Paid; Workers
+Free only sends to preverified destinations and cannot support arbitrary public
+signup/recovery. Confirm the actual account subscription before calling this a
+no-added-cost option. Gmail SMTP is another low-volume option, requiring an
+eligible account and privately supplied app password. No paid email upgrade has
+been authorized or made.
+
+The source configuration's exported Google credential returned `invalid_client`
+and must not be reused; prepared production Secret Manager version 1 is disabled.
+The approved separate "Fairbanks Eagle Cloudflare Production" Web client now
+exists in the original `fairbanks-eagle` Google project, with exact www origin
+and production API callback. Its generated secret is in encrypted operator storage
+and Secret Manager version 2. The original Google client was not modified; the
+older request to add destinations to it is superseded. Basic Google
 sign-in requests only email/profile/OpenID scopes; [Google's documented basic
 identity exception](https://support.google.com/cloud/answer/15549945?hl=en) permits such sign-ins without a test-user allowlist. Broader
 Google API scopes require their own readiness checks.
+
+## Latest source and Vercel audit
+
+A fresh read-only comparison on November 29 at 18:08 UTC matched all 51 public
+application tables, provider identities and Auth migration rows against the
+retained import baseline. Only `auth.users` changed; a per-column aggregate check
+identified `updated_at` alone. Password hashes, identity fields and app data still
+match. This check is not a write freeze: repeat the final consistent comparison
+and reconcile under the one-writer cutover boundary before DNS changes.
+
+Vercel's Pro team contains 8 projects, 1 owner, no connected stores, and 2 external
+domain registrations. Seven other projects remain after Fairbanks moves, including
+the personal site, ReduxKotlin site, Jobhunt, family dashboard and Hilt review apps.
+The complete October 28–November 28 cycle reports approximately 109.7K CDN requests,
+2 GB transfer, 24 CPU minutes, 3.48 GB-hours memory and 7.84K function invocations;
+these main usage totals fit the current Hobby allowances. All configured cron
+expressions run daily. Jobhunt has 09:00 and 09:15 discovery/inbound jobs: Hobby's
+up-to-59-minute timing window can change their ordering. Confirmation of the other
+projects' personal/noncommercial eligibility and acceptable cron timing remains
+pending. Do not downgrade merely because Fairbanks moved or traffic fits. Source
+and target production traffic checks must also pass first.
 
 ## Interface gate before production
 
