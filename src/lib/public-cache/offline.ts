@@ -1,3 +1,4 @@
+import { nativeBrowserHost } from './site';
 import type { PublicView } from './view';
 import { boundedPublicBytes } from './bounded';
 import { publicDigest } from './native-contract';
@@ -6,7 +7,7 @@ import { preparedDocumentRoute } from './document';
 export const nativeDocumentCache = 'fairbanks-public-prepared-v1';
 export const nativeRasterCache = 'fairbanks-native-public-media-v1';
 export const nativeStateCache = 'fairbanks-native-public-state-v1';
-const origin = 'https://fairbanks-eagle-update-cache.patjackson52.workers.dev';
+const origin = 'https://' + nativeBrowserHost();
 const stateKey = origin + '/_edge/offline/native-state';
 const lock = 'fieldmapper-native-public-offline-v1';
 const revision = /^[1-9][0-9]{0,17}$/, hash = /^[a-f0-9]{64}$/;

@@ -21,8 +21,9 @@ def connection(value, source):
     if url.scheme not in ("postgres", "postgresql") or url.fragment or not user:
         raise ValueError("Expected a PostgreSQL connection URI.")
     if source:
-        direct = host == f"db.{REF}.supabase.co" and user == "postgres"
-        pool = host.endswith(".pooler.supabase.com") and user == f"postgres.{REF}"
+        direct = host == f"db.{REF}.supabase.co" and user in ("postgres", "cli_login_postgres")
+        pool = host.endswith(".pooler.supabase.com") and user in (
+            f"postgres.{REF}", f"cli_login_postgres.{REF}")
         valid = (direct or pool) and database == "postgres"
     else:
         valid = bool(re.fullmatch(r"ep-[a-z0-9-]+(?:\.[a-z0-9-]+)+\.neon\.tech", host)
@@ -42,7 +43,18 @@ def connection(value, source):
 
 
 def run(args, env, **opts):
+    if args[0] == "pg_dump" and temporary_source_login(env):
+        args = [*args, "--role=postgres"]
     return subprocess.run(args, env=env, check=True, **opts)
+
+
+def temporary_source_login(env):
+    return (env.get("PGOPTIONS") == "-c default_transaction_read_only=on"
+            and env.get("PGUSER") in ("cli_login_postgres", f"cli_login_postgres.{REF}"))
+
+
+def source_role_sql(env):
+    return "SET ROLE postgres;\n" if temporary_source_login(env) else ""
 
 
 PSQL = ["psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=terse", "-w"]
@@ -52,7 +64,7 @@ def query(env, sql):
     # The Supabase session pooler can discard libpq startup options. Set the
     # database-side session default before the caller opens any transaction.
     if env.get("PGOPTIONS") == "-c default_transaction_read_only=on":
-        sql = "SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY;\n" + sql
+        sql = source_role_sql(env) + "SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY;\n" + sql
     return run(PSQL, env, input=sql, capture_output=True, text=True).stdout.strip()
 
 
@@ -65,7 +77,7 @@ def snapshot(env):
     with subprocess.Popen(PSQL, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True) as p:
         try:
-            p.stdin.write("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SELECT pg_export_snapshot();\n")
+            p.stdin.write(source_role_sql(env) + "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SELECT pg_export_snapshot();\n")
             p.stdin.flush()
             token = p.stdout.readline().strip()
             if not re.fullmatch("[0-9a-fA-F-]+", token):
@@ -228,7 +240,7 @@ SELECT name, n FROM actual ORDER BY name;""")
                     target.stdin.write(b"\n")
                 include(pre)
                 include(sections["pre-data"])
-                full_auth.transfer(PSQL, src, target.stdin, prefix, identity)
+                full_auth.transfer(PSQL, src, target.stdin, source_role_sql(src) + prefix, identity)
                 target.stdin.flush()
                 # Public rows can also contain invite capabilities. Stream them
                 # directly into the transaction just like identity records.

@@ -1,3 +1,4 @@
+import { isNativeServerHost } from '@/lib/public-cache/site';
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse, type NextRequest } from 'next/server';
@@ -59,8 +60,8 @@ export async function updateSession(request: NextRequest) {
   // loopback render may carry this ephemeral ticket; RootLayout independently
   // verifies its live registry entry before using any prepared data.
   if (process.env.FAIRBANKS_ORIGINAL_UI_CACHE === 'true' &&
-      process.env.FAIRBANKS_STAGING_HOST === 'fairbanks-eagle-update-cache.patjackson52.workers.dev' &&
-      /^https:\/\/fairbanks-eagle-update-cache\.patjackson52\.workers\.dev$/.test(publicOrigin) &&
+      isNativeServerHost(process.env.FAIRBANKS_STAGING_HOST) &&
+      publicOrigin === 'https://' + process.env.FAIRBANKS_STAGING_HOST &&
       /^[a-f0-9]{64}$/.test(request.headers.get('x-fieldmapper-public-render') ?? '') &&
       !request.headers.has('cookie') && !request.headers.has('authorization')) {
     const forwarded = new Headers(request.headers);

@@ -1,3 +1,4 @@
+import { isNativeServerHost } from './site';
 import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
 import { createPublicSqlReader } from './sql-reader';
@@ -7,7 +8,7 @@ import { createPublicSqlReader } from './sql-reader';
  * Authenticated documents keep their existing live authorization workflow. */
 async function readLiveAccess() {
   if (process.env.FAIRBANKS_ORIGINAL_UI_CACHE !== 'true' ||
-      process.env.FAIRBANKS_STAGING_HOST !== 'fairbanks-eagle-update-cache.patjackson52.workers.dev') return null;
+      !isNativeServerHost(process.env.FAIRBANKS_STAGING_HOST)) return null;
   const { data: { user } } = await createClient().auth.getUser();
   if (user) return { user, restricted: false };
   try {

@@ -21,6 +21,7 @@ const result = await build({
   outdir,
   tsconfig: resolve(root, "../../tsconfig.json"),
   bundle: true,
+  define: { 'process.env.NEXT_PUBLIC_FAIRBANKS_NATIVE_CACHE': JSON.stringify(process.env.FAIRBANKS_PRODUCTION_BUILD === 'true' ? 'true' : 'false') },
   format: "esm",
   minify: true,
   metafile: true,

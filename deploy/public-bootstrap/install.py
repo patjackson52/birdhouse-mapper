@@ -90,8 +90,9 @@ def main():
     parser.add_argument('--apply', action='store_true')
     args = parser.parse_args()
     cfg = private_json(args.operator)
-    if cfg['project'] != 'cool-butterfly-16015424' or not re.fullmatch(
-        r'fairbanks-cache-[0-9]{8}', cfg['branchName']
+    if cfg['project'] != 'cool-butterfly-16015424' or not (
+        (cfg['publicHost'] == 'fairbanks-eagle-update-cache.patjackson52.workers.dev' and re.fullmatch(r'fairbanks-cache-[0-9]{8}', cfg['branchName']))
+        or (cfg['publicHost'] == 'www.fairbankseagle.org' and cfg['branchName'] == 'fairbanks-live-20261129')
     ) or cfg['branch'] in ('br-blue-brook-beanenh1','br-little-dew-be1zvbuy'):
         raise ValueError('Expected a dedicated update-cache branch')
     branch = json.loads(capture(['neonctl','branches','get',cfg['branchName'],

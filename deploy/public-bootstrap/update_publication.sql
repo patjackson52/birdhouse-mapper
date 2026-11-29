@@ -3,7 +3,7 @@
 BEGIN;
 SET LOCAL search_path=pg_catalog;
 DO $$ BEGIN
- IF (SELECT host FROM edge.site) IS DISTINCT FROM 'fairbanks-eagle-update-cache.patjackson52.workers.dev'
+ IF coalesce((SELECT host FROM edge.site),'') NOT IN ('fairbanks-eagle-update-cache.patjackson52.workers.dev','www.fairbankseagle.org')
  THEN RAISE EXCEPTION 'Dedicated cache clone required'; END IF;
 END $$;
 GRANT CREATE ON SCHEMA edge TO edge_publisher;

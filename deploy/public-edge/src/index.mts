@@ -175,6 +175,8 @@ export async function dispatch(
 ): Promise<Response> {
   const url = new URL(req.url),
     path = url.pathname;
+  if (env.PUBLIC_HOST === 'www.fairbankseagle.org' && url.protocol === 'https:' && url.host === 'fairbankseagle.org' &&
+      ['GET','HEAD'].includes(req.method)) return result(308, null, { location: 'https://' + env.PUBLIC_HOST + path + url.search });
   if (url.protocol !== "https:" || url.host !== env.PUBLIC_HOST)
     return result(404);
   if (path.startsWith('/_edge/native/')) {

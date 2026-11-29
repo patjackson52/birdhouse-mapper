@@ -1,5 +1,7 @@
 'use client';
 
+import { nativeBrowserHost } from './site';
+
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { assertPublicView, publicRevision, type PublicView } from './view';
 import { boundedPublicBytes } from './bounded';
@@ -9,7 +11,7 @@ type Freshness = 'checking' | 'current' | 'offline' | 'pending' | 'withdrawn' | 
 type PublicState = { prepared: boolean; view: PublicView | null; freshness: Freshness };
 const PublicContext = createContext<PublicState>({ prepared: false, view: null, freshness: 'current' });
 type BrowserPublic = typeof window & { __fieldmapperPublicPhotos?: Record<string, string> };
-const host = 'fairbanks-eagle-update-cache.patjackson52.workers.dev';
+const host = nativeBrowserHost();
 
 export function usePublicCache() { return useContext(PublicContext); }
 

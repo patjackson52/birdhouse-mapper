@@ -23,6 +23,16 @@ const env = () => {
 };
 const req = (path, options) => new Request(origin + path, options);
 const context = { waitUntil() {} };
+test('the production apex redirects reads to the canonical host without forwarding writes or unrelated hosts', async () => {
+  const production = {...env(), PUBLIC_HOST:'www.fairbankseagle.org'};
+  for (const method of ['GET','HEAD']) {
+    const response = await dispatch(new Request('https://fairbankseagle.org/map?item=fixture',{method}),production,context);
+    assert.equal(response.status,308); assert.equal(response.headers.get('location'),'https://www.fairbankseagle.org/map?item=fixture');
+  }
+  for (const url of ['https://fairbankseagle.org/map','https://www.fairbankseagle.org.evil.example/map']) {
+    assert.equal((await dispatch(new Request(url,{method:'POST'}),production,context)).status,404);
+  }
+});
 test("original UI mode serves the unchanged Next application instead of a reduced map", async (t) => {
   const e = { ...env(), PUBLIC_DOCUMENT_MODE: 'origin' };
   e.DIRECTORY.get = () => { throw Error('Original document requests must not use reduced data'); };

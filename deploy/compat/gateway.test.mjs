@@ -5,6 +5,16 @@ const fake = role => 'header.' + Buffer.from(JSON.stringify({role, ref:'fairbank
 const env = {STAGING_API_URL:'https://compat.run.app', STAGING_SITE_URL:'https://staging.pages.dev',
   ANON_KEY:fake('anon'), SERVICE_KEY:fake('service_role')};
 const config = makeGatewayConfig(env);
+test('production uses its exact API and separate token scope', () => {
+  const token = role => 'header.' + Buffer.from(JSON.stringify({role, ref:'fairbanks-production'})).toString('base64url') + '.fixture';
+  const production = {...env, STAGING_SITE_URL:'https://www.fairbankseagle.org',
+    STAGING_API_URL:'https://fairbanks-compat-production-89400879355.us-east1.run.app',
+    ANON_KEY:token('anon'), SERVICE_KEY:token('service_role')};
+  assert.equal(makeGatewayConfig(production).site, production.STAGING_SITE_URL);
+  assert.throws(()=>makeGatewayConfig({...production, STAGING_API_URL:'https://compat.run.app'}));
+  assert.throws(()=>makeGatewayConfig({...production, ANON_KEY:env.ANON_KEY}));
+  assert.throws(()=>makeGatewayConfig({...production, STAGING_SITE_URL:'https://untrusted.example'}));
+});
 test('publication writes include offline REST, storage and RPC without warming auth/read paths', () => {
   for (const [path,method] of [['/rest/v1/items','PATCH'],['/rest/v1/properties?x=eq.1','DELETE'],
     ['/storage/v1/object/example','POST'],['/rest/v1/rpc/publish','GET']]) {

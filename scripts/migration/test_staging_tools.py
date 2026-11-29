@@ -12,6 +12,20 @@ import stage_database
 
 
 class ConnectionTest(unittest.TestCase):
+    def test_temporary_cli_source_login_uses_explicit_role_and_keeps_read_only(self):
+        ref = stage_database.REF
+        env = stage_database.connection(
+            f"postgresql://cli_login_postgres.{ref}@aws-0-us-east-1.pooler.supabase.com/postgres", True)
+        self.assertEqual(stage_database.source_role_sql(env), "SET ROLE postgres;\n")
+        with patch.object(stage_database.subprocess, "run") as run:
+            stage_database.query(env, "BEGIN READ ONLY; SELECT 1;")
+            self.assertTrue(run.call_args.kwargs["input"].startswith(
+                "SET ROLE postgres;\nSET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY;"))
+            stage_database.run(["pg_dump", "--schema-only"], env)
+            self.assertIn("--role=postgres", run.call_args.args[0])
+        with self.assertRaises(ValueError):
+            stage_database.connection("postgresql://cli_login_postgres.other@aws-0-us-east-1.pooler.supabase.com/postgres", True)
+
     def test_source_project_is_pinned_and_read_only(self):
         ref = stage_database.REF
         for url in (f"postgresql://postgres@db.{ref}.supabase.co/postgres",

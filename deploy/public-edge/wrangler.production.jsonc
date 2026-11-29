@@ -1,0 +1,41 @@
+// Attach custom domains only after the documented DNS backup and cutover gates.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fairbanks-eagle-production",
+  "main": "src/entry.ts",
+  "compatibility_date": "2026-11-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "build": { "command": "FAIRBANKS_PRODUCTION_BUILD=true npm run build" },
+  "assets": {
+    "directory": "dist/static",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+  },
+  "vars": {
+    "PUBLIC_DOCUMENT_MODE": "native",
+    "NATIVE_PUBLICATION_ENABLED": "true",
+    "PUBLICATION_TESTS_ENABLED": "false",
+    "PUBLIC_HOST": "www.fairbankseagle.org",
+    "COMPAT_API_URL": "https://fairbanks-compat-production-89400879355.us-east1.run.app",
+    "CLOUD_RUN_ORIGIN": "https://fairbanks-production-89400879355.us-east1.run.app",
+  },
+  "secrets": {
+    "required": [
+      "PUBLIC_ANON_KEY",
+      "EDGE_DATABASE_URL",
+      "EDGE_FENCE_SECRET",
+      "PAGES_ORIGIN_SECRET",
+    ],
+  },
+  "durable_objects": {"bindings": [
+    {"name":"DIRECTORY","class_name":"SiteDirectory"},
+    {"name":"PROPERTIES","class_name":"PropertyPublication"}
+  ]},
+  "migrations": [{"tag":"v1-publication","new_sqlite_classes":["SiteDirectory","PropertyPublication"]}],
+  "r2_buckets": [
+    { "binding": "MEDIA", "bucket_name": "fairbanks-edge-production-media" },
+  ],
+}
