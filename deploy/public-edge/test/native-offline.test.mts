@@ -11,14 +11,18 @@ import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { view } from '../../../src/lib/public-cache/__tests__/fixture';
 
-it('reopens native public React documents offline, keeps current authority online-only, and never substitutes denied media', async () => {
-  const host = 'fairbanks-eagle-update-cache.patjackson52.workers.dev', origin = 'https://' + host;
+it.each([
+  ['fairbanks-eagle-update-cache.patjackson52.workers.dev','false'],
+  ['www.fairbankseagle.org','true'],
+])('reopens native public React documents offline on %s, keeps current authority online-only, and never substitutes denied media', async (host,productionFlag) => {
+  const origin = 'https://' + host;
   const repo = fileURLToPath(new URL('../../../', import.meta.url)), dir = await mkdtemp(join(tmpdir(), 'native-public-offline-'));
   const key = join(dir, 'key.pem'), cert = join(dir, 'cert.pem');
   execFileSync('openssl', ['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN='+host,'-addext','subjectAltName=DNS:'+host,'-keyout',key,'-out',cert], { stdio: 'ignore' });
   const spki = createHash('sha256').update(new X509Certificate(await readFile(cert)).publicKey.export({ type: 'spki', format: 'der' })).digest('base64');
   const bundle = async (entry: string | undefined, contents?: string) => (await build({ absWorkingDir: repo, bundle: true, format: 'iife', write: false, jsx: 'automatic',
-    tsconfig: join(repo,'tsconfig.json'), define: { 'process.env.NODE_ENV': '"production"', 'self.__SW_MANIFEST':'[]' },
+    tsconfig: join(repo,'tsconfig.json'), define: { 'process.env.NODE_ENV': '"production"', 'self.__SW_MANIFEST':'[]',
+      'process.env.NEXT_PUBLIC_FAIRBANKS_NATIVE_CACHE':JSON.stringify(productionFlag) },
     ...(entry ? { entryPoints:[entry] } : { stdin: { contents: contents!, resolveDir: repo, loader: 'tsx' as const } }) })).outputFiles[0].text;
   const sw = await bundle('src/app/sw.ts');
   const js = await bundle(undefined, `import React from 'react';import {createRoot} from 'react-dom/client';import {PublicCacheProvider,usePublicCache} from './src/lib/public-cache/client';
