@@ -14,6 +14,24 @@ package checks passed. Production preparation uses branch
 https://fairbanks-eagle-update-cache.patjackson52.workers.dev .
 Production DNS and billing have not yet changed.
 
+Pre-cutover checkpoint: PR342 is also merged on main at
+`e87630fb0c8526388f2f9bb5b073ba646561a1d6`; its final head passed CI, E2E,
+package, migration dry-run and Vercel integration checks. The prepared production
+Worker is version `0c52d5ec-1444-457f-be03-5e2b2c2a340f`, built from that merged
+head's code at `a2a94492`. No custom domains are attached. Its public SQL scope is
+eligible with0 open intents,73 objects in7 buckets and no temporary restore ledger.
+The production Next web service and final mail/OAuth configuration remain pending.
+
+No source write freeze has been applied. Supabase remains authoritative and its
+Pro subscription is intact. A final consistent source comparison/reconciliation
+and one-writer boundary are required before DNS changes. Public DNS was rechecked:
+www still targets Vercel, the apex still resolves to its Vercel address, both
+website records have300-second TTLs, and authoritative DNS is already Cloudflare.
+Cloudflare's browser sign-in is at a physical security-key check; Vercel requires
+its authenticator check. The separate production OAuth client is prepared but has
+not been created. Real SMTP credentials are still required. These inputs block
+cutover and the Vercel account-wide billing audit; no billing downgrade occurred.
+
 The source was reached using Supabase CLI temporary credentials with verified
 TLS and explicit `SET ROLE postgres` inside read-only sessions. No source password
 reset was needed. The fresh import into the separate production branch passed
