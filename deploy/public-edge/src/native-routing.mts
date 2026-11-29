@@ -11,6 +11,10 @@ const reply = (status: number, body: BodyInit | null = null, headers: HeadersIni
 export async function nativeRouting(req: Request, env: Env): Promise<Response | null> {
   const url = new URL(req.url), path = url.pathname;
   const media = /^\/public\/ui\/media\/([a-f0-9]{64})$/.exec(path);
+  // An unavailable public alias is a terminal image response. Forwarding it
+  // to Next would wake the application/database just to render a missing image.
+  if (path === '/public/ui/media/unavailable') return reply(['GET','HEAD'].includes(req.method) ? 410 : 404);
+  if (path.startsWith('/public/ui/media/') && !media) return reply(404);
   const data = path === '/public/ui/current.json';
   const appManifest = env.PUBLIC_DOCUMENT_MODE === 'native' && path === '/api/manifest.json';
   const legacyDocument = env.PUBLIC_DOCUMENT_MODE === 'native' && path === '/public/site/document';

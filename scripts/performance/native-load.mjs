@@ -60,10 +60,12 @@ try{
    await page.waitForTimeout(2000);
    results.push({target,profile,route,trial,cache,...value,directApiRequests:api-beforeApi,rscRequests:rsc-beforeRsc,chromium:browser.version()});
   }}catch(e){results.push({target,profile,route,trial,failed:true,error:String(e)});}
-  finally{await context.close();await writeFile('/Volumes/FairbanksMigration/ui-cache/native-load-'+target+'-partial.json',JSON.stringify(results));}
+  finally{await context.close();await writeFile('/Volumes/FairbanksMigration/ui-cache/native-load-'+target+suffix+'-partial.json',JSON.stringify(results));}
  }
 }finally{await browser.close();}
-const out='/Volumes/FairbanksMigration/ui-cache/native-load-'+target+'.json';await writeFile(out,JSON.stringify({method:'original-ui-physical-and-native-react-current-v1',observedAt:new Date().toISOString(),providerWarmthControlled:stage==='asleep',networkLocations:1,results}));
+const out='/Volumes/FairbanksMigration/ui-cache/native-load-'+target+suffix+'.json';await writeFile(out,JSON.stringify({method:'original-ui-physical-and-native-react-current-v1',observedAt:new Date().toISOString(),providerWarmthControlled:stage==='asleep',networkLocations:1,results}));
 const stats=values=>{const a=values.filter(Number.isFinite).sort((a,b)=>a-b);return a.length?{samples:a.length,p50Ms:a[Math.ceil(a.length*.5)-1],p95Ms:a[Math.ceil(a.length*.95)-1],maxMs:a.at(-1)}:null;};
 const summary=[];for(const profile of ['desktop','mobile4g'])for(const route of ['/','/map'])for(const cache of ['fresh','cached']){const rows=results.filter(r=>r.profile===profile&&r.route===route&&r.cache===cache);summary.push({profile,route,cache,physicalReady:stats(rows.map(r=>r.marksMs?.[route==='/map'?'mapReady':'landing'])),nativeCurrentAppliedReady:stats(rows.map(r=>r.native?.readyAt)),directApiRequests:rows.reduce((s,r)=>s+r.directApiRequests,0),rscRequests:rows.reduce((s,r)=>s+r.rscRequests,0)});}
-await writeFile('/Volumes/FairbanksMigration/ui-cache/native-load-'+target+'-summary.json',JSON.stringify({target,summary,failures:results.filter(r=>r.failed).length}));console.log(JSON.stringify({target,summary,failures:results.filter(r=>r.failed).length}));
+await writeFile('/Volumes/FairbanksMigration/ui-cache/native-load-'+target+suffix+'-summary.json',JSON.stringify({target,summary,failures:results.filter(r=>r.failed).length}));console.log(JSON.stringify({target,summary,failures:results.filter(r=>r.failed).length}));
+
+if(results.some(row=>row.failed))process.exitCode=1;

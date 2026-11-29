@@ -85,6 +85,10 @@ it('publishes original documents/data/assets atomically, survives eviction witho
       const response = await mf.dispatchFetch(origin + path, { headers: { accept: 'text/html' } }); expect(response.status).toBe(200);
     }
     expect(sourceReads).toBe(baseline); expect(nativeCalls).toBe(builds);
+    const unavailable=await mf.dispatchFetch(origin+'/public/ui/media/unavailable');
+    expect(unavailable.status).toBe(410);expect(unavailable.headers.has('set-cookie')).toBe(false);
+    expect((await mf.dispatchFetch(origin+'/public/ui/media/invalid')).status).toBe(404);
+    expect(sourceReads).toBe(baseline);expect(nativeCalls).toBe(builds);
     expect((await mf.dispatchFetch(origin + asset.path)).headers.get('cache-control')).toContain('immutable');
     expect((await mf.dispatchFetch(origin + '/public/ui/current.json')).headers.get('cache-control')).toContain('no-store');
     const nonce = crypto.randomUUID(), fence = (action: string) => admin('/_edge/fence', { method: 'POST', headers: { 'x-fence-action': action, 'x-fence-nonce': nonce } });
