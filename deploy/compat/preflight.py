@@ -29,7 +29,7 @@ def validate(env):
                      and hmac.compare_digest(signed, unbase64(signature))
                      and claims['role'] == role and claims['exp'] > time.time()
                      and claims.get('nbf', 0) <= time.time()
-                     and claims.get('ref') == 'fairbanks-staging')
+                     and claims.get('ref') == ('fairbanks-production' if env.get('STAGING_SITE_URL') == 'https://www.fairbankseagle.org' else 'fairbanks-staging'))
         except (ValueError, KeyError, TypeError, UnicodeError):
             valid = False
         if not valid:

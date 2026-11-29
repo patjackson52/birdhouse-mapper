@@ -1,3 +1,4 @@
+import { nativeApiForHost, isNativeServerHost } from './site';
 import { readFile } from 'node:fs/promises';
 import { createPublicSqlReader } from './sql-reader';
 import { readConfigForPublicCapture } from '@/lib/config/server';
@@ -58,8 +59,8 @@ export function applyPublicPolicy(view: PublicView, access: Pick<Scope, 'canView
 
 export async function prepareNativePublication(onStage: (stage: string) => void = () => {}): Promise<NativePreparation<PublicView>> {
   if (process.env.FAIRBANKS_ORIGINAL_UI_CACHE !== 'true' ||
-      process.env.FAIRBANKS_STAGING_HOST !== 'fairbanks-eagle-update-cache.patjackson52.workers.dev' ||
-      process.env.NEXT_PUBLIC_SUPABASE_URL !== 'https://fairbanks-compat-cache-89400879355.us-east1.run.app') throw Error('Isolated native publisher required');
+      !isNativeServerHost(process.env.FAIRBANKS_STAGING_HOST) ||
+      process.env.NEXT_PUBLIC_SUPABASE_URL !== nativeApiForHost(process.env.FAIRBANKS_STAGING_HOST)) throw Error('Isolated native publisher required');
   const started = performance.now(), timings: Record<string, number> = {};
   onStage('scope');
   const query = createPublicSqlReader(process.env.PUBLIC_EDGE_ENCODER_DATABASE_URL!);

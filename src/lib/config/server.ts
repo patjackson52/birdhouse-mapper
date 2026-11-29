@@ -1,3 +1,4 @@
+import { isNativeServerHost } from '@/lib/public-cache/site';
 import { unstable_cache, revalidateTag } from 'next/cache';
 import { createClient } from '@supabase/supabase-js';
 import { DEFAULT_CONFIG } from './defaults';
@@ -77,7 +78,7 @@ const getCachedConfig = unstable_cache(
  * concurrent config change. No draft/private column enters this read. */
 export async function readConfigForPublicCapture(scope: { orgId: string; propertyId: string }): Promise<SiteConfig> {
   if (process.env.FAIRBANKS_ORIGINAL_UI_CACHE !== 'true' ||
-      process.env.FAIRBANKS_STAGING_HOST !== 'fairbanks-eagle-update-cache.patjackson52.workers.dev' ||
+      !isNativeServerHost(process.env.FAIRBANKS_STAGING_HOST) ||
       !/^[a-f0-9-]{36}$/.test(scope.orgId) || !/^[a-f0-9-]{36}$/.test(scope.propertyId)) throw Error('Isolated public publisher required');
   return readSiteConfig(scope);
 }
@@ -91,7 +92,7 @@ export async function getConfig(): Promise<SiteConfig> {
   // variants deliberately use the live origin; they must not resurrect a
   // withdrawn published page from its ordinary 60-second config cache.
   if (process.env.FAIRBANKS_ORIGINAL_UI_CACHE === 'true' &&
-      process.env.FAIRBANKS_STAGING_HOST === 'fairbanks-eagle-update-cache.patjackson52.workers.dev') {
+      isNativeServerHost(process.env.FAIRBANKS_STAGING_HOST)) {
     if ((await originalUiLiveAccess())?.restricted) return { ...DEFAULT_CONFIG };
     return readSiteConfig();
   }

@@ -23,7 +23,9 @@ const returnsWithoutKey = (service, path, method) =>
 export function makeGatewayConfig(env) {
   const site = new URL(env.STAGING_SITE_URL);
   const api = new URL(env.STAGING_API_URL);
-  if (!/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)?\.(pages|workers)\.dev$/.test(site.origin) ||
+  const production = site.origin === 'https://www.fairbankseagle.org';
+  if (!(production || /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)?\.(pages|workers)\.dev$/.test(site.origin)) ||
+      (production && api.origin !== 'https://fairbanks-compat-production-89400879355.us-east1.run.app') ||
       !/^https:\/\/[a-z0-9.-]+\.run\.app$/.test(api.origin) ||
       env.STAGING_SITE_URL !== site.origin || env.STAGING_API_URL !== api.origin) {
     throw Error('Expected exact staging Pages and Cloud Run HTTPS origins');
@@ -31,7 +33,7 @@ export function makeGatewayConfig(env) {
   const keys = ['ANON_KEY', 'SERVICE_KEY'].map((name, index) => {
     const token = env[name];
     const claims = JSON.parse(Buffer.from(token?.split('.')[1] || '', 'base64url').toString());
-    if (claims.role !== ['anon', 'service_role'][index] || claims.ref !== 'fairbanks-staging') {
+    if (claims.role !== ['anon', 'service_role'][index] || claims.ref !== (production ? 'fairbanks-production' : 'fairbanks-staging')) {
       throw Error('Expected distinct staging API keys');
     }
     return digest(token);
@@ -41,7 +43,7 @@ export function makeGatewayConfig(env) {
     throw Error('Expected the same isolated public edge fence');
   }
   if (env.PUBLIC_MEDIA_PUBLISH_ORIGIN && (!fence ||
-      !/^https:\/\/fairbanks-(?:perf|cache)-[a-z0-9.-]+\.run\.app$/.test(env.PUBLIC_MEDIA_PUBLISH_ORIGIN) ||
+      !/^https:\/\/fairbanks-(?:perf|cache|production)-[a-z0-9.-]+\.run\.app$/.test(env.PUBLIC_MEDIA_PUBLISH_ORIGIN) ||
       (env.PAGES_ORIGIN_SECRET || '').length < 32)) throw Error('Invalid publication origin');
   return {site:site.origin, api:api.origin, keys,
     fence:fence ? {url:fence,secret:env.PUBLIC_EDGE_FENCE_SECRET} : null,

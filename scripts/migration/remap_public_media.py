@@ -26,7 +26,8 @@ def main():
     parser.add_argument("--from-performance", action="store_true",
                         help="Replace completed-performance media references in the isolated update-cache clone.")
     args = parser.parse_args()
-    if not re.fullmatch(r"https://fairbanks-compat-(?:staging|perf|cache)-[a-z0-9-]+(?:\.[a-z0-9-]+)*\.run\.app", args.origin):
+    if not (re.fullmatch(r"https://fairbanks-compat-(?:staging|perf|cache)-[a-z0-9-]+(?:\.[a-z0-9-]+)*\.run\.app", args.origin)
+            or args.origin == 'https://fairbanks-compat-production-89400879355.us-east1.run.app'):
         parser.error("Expected the Cloud Run HTTPS gateway origin.")
     if args.from_staging and args.from_performance:
         parser.error("Select one source clone origin.")

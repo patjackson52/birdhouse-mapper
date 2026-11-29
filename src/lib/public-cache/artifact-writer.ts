@@ -1,10 +1,11 @@
+import { nativeServerOrigin } from './site';
 import { artifactHash, artifactTypeForPath, artifactTypes, nativeStaticPath, publicDigest, type NativeArtifact } from './native-contract';
 import { boundedPublicBytes } from './bounded';
 
 /** Authenticated artifact transport. Uploads remain private until a complete
  * publication references them. Ambiguous uploads are retried by content hash. */
 export class NativeArtifactWriter {
-  private readonly origin = 'https://fairbanks-eagle-update-cache.patjackson52.workers.dev';
+  private readonly origin = nativeServerOrigin();
   constructor(private readonly secret: string, private readonly transport: typeof fetch = fetch) {
     if (secret.length < 32) throw Error('Expected publication credential');
   }

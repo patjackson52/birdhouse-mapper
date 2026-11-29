@@ -51,3 +51,20 @@ Use `python3 -B -m unittest discover -s scripts/migration -p 'test_*.py'` for th
 After the database import, runtime role bootstrap, and first startup of the staging Storage service, run the restore from Python 3.11+ with the project database connections, `FAIRBANKS_STAGING_STORAGE_URL` (the dedicated fairbanks-compat-staging Cloud Run HTTPS origin), and `FAIRBANKS_STAGING_STORAGE_KEY` (its staging service-role JWT). For an IAM-private gateway, supply a short-lived, matching-audience Google ID token as `FAIRBANKS_STORAGE_INVOKER_ID_TOKEN`. Keep credentials in the secret-injected environment. Run `python3 scripts/migration/restore_storage.py /private/new/fairbanks-archive` before allowing public traffic.
 
 Restore compares archived Storage metadata to the live source and verifies all local SHA-256 hashes. The staging Storage schema must have empty buckets and objects, row-level security on both tables, and no existing storage policies. It creates the buckets privately and verifies a random per-import challenge over the HTTP gateway against the selected Neon database. Each upload disallows overwrite. Every object is downloaded through the authenticated staging endpoint and verified by SHA-256 and stable physical version. A final database transaction preserves object identity/owner/user metadata, bucket settings and visibility, and recreates the source Storage policies from its live catalog. The generated staging version remains associated with the new physical object. A successfully finalized restore removes its empty private challenge bucket through the Storage API. Retry the same archive after an interruption. Resolve conflicts on a fresh isolated destination instead of replacing existing content. After import, use the real browser, anonymous and scoped user flows to check private access and signed URLs.
+
+## Approved production preparation
+
+See [the production runbook](../../memory/procedures/fairbanks-production-cutover.md)
+and ADR0017. The fresh production branch is separately bound to
+`www.fairbankseagle.org`; the database retains the importer's isolated database
+name. Do not reuse an experimental branch by switching its hostname.
+
+The source validator also accepts the CLI's temporary `cli_login_postgres` login
+for this exact Supabase project. Refresh it through the signed-in linked CLI,
+retain its generated connection environment only in the private operator area,
+and provide it through the same secret-injected source URL. Source psql sessions
+explicitly assume `postgres` before opening read-only transactions; source
+pg_dump passes `--role=postgres`. Download the Supabase root CA through its official
+certificate download and combine it with trusted public roots for source and
+Neon TLS verification. HTTP archive requests also require trusted Python roots
+(e.g. `SSL_CERT_FILE` pointing to the system CA bundle). Never turn off verification.

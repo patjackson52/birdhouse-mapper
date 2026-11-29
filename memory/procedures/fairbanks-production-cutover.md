@@ -1,18 +1,45 @@
 # Fairbanks production cutover
 
-Status November28,2026: production preparation started; no production cutover,
-DNS change or registrar transfer has occurred. The user authorized merging the
-completed work and beginning production deployment/domain changes, then raised
-the map's interface differences. Production traffic remains on Vercel/Supabase.
+Status November 29, 2026 UTC: PR340 merged to main at
+`dbf57e0edd8569cb17b6d45eb089bcce7fb48b4c`. CI and E2E passed on the merge.
+The legacy Vercel workflow failed at environment pull; its prior site remains
+serving. The user explicitly authorized production publishing, website DNS
+cutover, and Vercel paid-plan removal if the account-wide audit permits it.
+See [ADR0017](../../docs/adr/0017-fairbanks-production-cloudflare-cutover.md).
 
-The completed experimental site is
-https://fairbanks-eagle-update-cache.patjackson52.workers.dev at Worker
-`bf5ffc00-1526-4c58-9eeb-5d3960a11063`. Its code/evidence is committed at
-`f5ba5a509c5cdd886761ef0716f10a2124b34e71` on
-`perf/update-cache-20261128`. Production preparation uses a separate worktree
-`fairbanks-production` and branch `release/fairbanks-production-20261128`.
-GitHub main `ba6ccbe2726f3f35b61e4b5394e734ffafad1747` is an ancestor:0 divergent
-main commits,93 experimental commits. The shared checkouts are preserved.
+Production preparation uses branch `release/fairbanks-live-20261129` in a separate
+checkout. The historical B deployment remains available at
+https://fairbanks-eagle-update-cache.patjackson52.workers.dev .
+Production DNS and billing have not yet changed.
+
+The source was reached using Supabase CLI temporary credentials with verified
+TLS and explicit `SET ROLE postgres` inside read-only sessions. No source password
+reset was needed. The fresh import into the separate production branch passed
+its row/identity hash checks. Runtime grant parity, signup-trigger rollback probe,
+and anonymous draft-column restrictions passed. A fresh file archive verified
+its complete listing and file hashes. These snapshots still require final source
+write reconciliation before cutover.
+
+Separate production runtime identities, a private GCS bucket with public-access
+prevention, dedicated JWT/role/HMAC/origin/fence/undo secrets, and workload
+URL/output log exclusions are prepared. No source private bytes or credentials
+are published by preparing these resources. The branch retains the importer's
+`fairbanks_staging` database name inside its separate `fairbanks-live-20261129`
+branch; application credentials are distinct from all staging deployments.
+
+Production host support is exact and opt-in. Build Next with
+`NEXT_PUBLIC_FAIRBANKS_NATIVE_CACHE=true`, the production compatibility API, and
+`NEXT_PUBLIC_APP_URL=https://www.fairbankseagle.org`. The production Worker config
+is `deploy/public-edge/wrangler.production.jsonc`; it intentionally contains no
+custom-domain attachment yet. Its build sets the matching SW capability.
+Preserve the B config when deploying production.
+
+Pending external access/settings: Vercel dashboard/CLI authentication and
+account-wide billing audit; Cloudflare dashboard authentication or a DNS-scoped
+credential; approval to save the prepared production Google OAuth origin/callback;
+and working production SMTP credentials. Supabase's default hosted mailer cannot
+be reused as arbitrary SMTP, and staging's captured inbox must not be used for
+real signup/recovery. The available Infisical Resend key was rejected.
 
 ## Interface gate before production
 
@@ -31,9 +58,8 @@ but mobile landing revisits regress and update propagation is about22seconds;
 the1–2second target is not accepted. Further cache redesign is deferred at the
 user's requested stable checkpoint.
 
-PR340 now carries the full-interface commits, measured limitations and CI
-compatibility pins in its release head. It remains draft and unmerged;
-its earlier reduced-renderer description is superseded. Production-specific configuration and the remaining
+PR340 merged after its full-interface commits and CI compatibility pins passed.
+Its earlier reduced-renderer description is superseded. Production-specific configuration and the remaining
 source reconciliation, mail, OAuth/domain and rollback gates below still apply.
 The isolated B feature/host gates must not be broadened silently for production.
 

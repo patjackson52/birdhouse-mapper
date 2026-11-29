@@ -43,7 +43,8 @@ class PublicationIntent:
         self.cfg = json.loads(self.operator.read_text())
         self.creds = json.loads(private(credentials).read_text())
         cfg = self.cfg
-        if cfg['project'] != 'cool-butterfly-16015424' or cfg['branchName'] != 'fairbanks-cache-20261128' or cfg['publicHost'] != HOST:
+        if cfg['project'] != 'cool-butterfly-16015424' or (cfg['branchName'],cfg['publicHost']) not in (
+            ('fairbanks-cache-20261128', HOST), ('fairbanks-live-20261129','www.fairbankseagle.org')):
             raise ValueError('Dedicated update-cache clone required')
         branch = json.loads(capture(['neonctl', 'branches', 'get', cfg['branchName'], '--project-id', cfg['project'], '--output', 'json', '--no-analytics']))
         if isinstance(branch, dict):
@@ -66,7 +67,7 @@ class PublicationIntent:
             headers.update({'x-fence-action': action, 'x-fence-nonce': self.nonce})
         else:
             headers['x-publication-ticket'] = self.nonce
-        request = urllib.request.Request('https://' + HOST + path, method='POST', data=b'', headers=headers)
+        request = urllib.request.Request('https://' + self.cfg['publicHost'] + path, method='POST', data=b'', headers=headers)
         with urllib.request.urlopen(request, timeout=25, context=self.ssl) as response:
             return None if response.status == 204 else json.load(response)
 

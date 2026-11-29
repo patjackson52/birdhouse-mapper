@@ -38,7 +38,8 @@ def require(predicate, error):
 def endpoint(raw):
     url = urlsplit(raw)
     if (url.scheme != 'https' or url.port or url.username or url.password or url.query or url.fragment
-            or not re.fullmatch(r'fairbanks-compat-staging-[a-z0-9.-]+\.run\.app', url.hostname or '')
+            or not (re.fullmatch(r'fairbanks-compat-staging-[a-z0-9.-]+\.run\.app', url.hostname or '')
+                    or url.hostname == 'fairbanks-compat-production-89400879355.us-east1.run.app')
             or url.path.rstrip('/') not in ('', '/storage/v1')):
         raise ValueError('Expected the dedicated Fairbanks staging Storage HTTPS origin on Cloud Run.')
     return f'https://{url.hostname}/storage/v1'
@@ -75,7 +76,8 @@ class Storage:
         if len(parts) != 3:
             raise ValueError('Expected a dedicated staging service role JWT.')
         claims = json.loads(base64.urlsafe_b64decode(parts[1] + '=' * (-len(parts[1]) % 4)))
-        if claims.get('role') != 'service_role' or claims.get('ref') != 'fairbanks-staging':
+        expected_ref = 'fairbanks-production' if '://fairbanks-compat-production-' in self.base else 'fairbanks-staging'
+        if claims.get('role') != 'service_role' or claims.get('ref') != expected_ref:
             raise ValueError('Expected a dedicated staging service role JWT.')
         self.headers = {'apikey': token, 'Authorization': 'Bearer ' + token, 'Accept-Encoding': 'identity'}
         invoker = os.environ.get('FAIRBANKS_STORAGE_INVOKER_ID_TOKEN')

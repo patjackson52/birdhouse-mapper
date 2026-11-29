@@ -1,4 +1,5 @@
-/** Exact isolated deployments only; production keeps its established behavior. */
+/** Exact migration deployments. Production requires its explicit build flag. */
+declare const process: { env: { NEXT_PUBLIC_FAIRBANKS_NATIVE_CACHE?: string } };
 const sites = {
   'https://fairbanks-eagle-performance.patjackson52.workers.dev':
     'sb-fairbanks-compat-perf-89400879355-auth-token',
@@ -7,6 +8,7 @@ const sites = {
 } as const;
 
 export function experimentalCookieName(origin: string): string | null {
+  if (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_FAIRBANKS_NATIVE_CACHE === 'true' && origin === 'https://www.fairbankseagle.org') return 'sb-fairbanks-compat-production-89400879355-auth-token';
   return Object.hasOwn(sites, origin) ? sites[origin as keyof typeof sites] : null;
 }
 
