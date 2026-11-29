@@ -10,7 +10,8 @@ on:
 jobs:
   ci:
     name: Lint, Type Check & Build
-    runs-on: ubuntu-latest
+    # Playwright1.58.2 includes Ubuntu24.04 browser dependencies, not26.04.
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
@@ -47,7 +48,7 @@ jobs:
 
   migration-check:
     name: Migration Dry Run
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     if: github.event_name == 'pull_request'
 
     steps:
@@ -57,7 +58,8 @@ jobs:
       - name: Setup Supabase CLI
         uses: supabase/setup-cli@v1
         with:
-          version: latest
+          # Match the repository's local-mail config and E2E CLI contract.
+          version: 2.84.2
 
       # Validate migrations against a throwaway local Postgres — `supabase start`
       # applies every file in supabase/migrations/ on boot and fails if any of
@@ -86,7 +88,7 @@ jobs:
       - name: Setup Supabase CLI
         uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 2.84.2
 
       # Push migrations over a direct database connection instead of the
       # account-level Management API. SUPABASE_DB_URL is the project's pooler

@@ -15,7 +15,8 @@ permissions:
 jobs:
   playwright:
     name: Playwright E2E
-    runs-on: ubuntu-latest
+    # Keep the runner compatible with the pinned Playwright1.58.2 browsers.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     steps:
