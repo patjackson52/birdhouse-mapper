@@ -1,0 +1,16 @@
+{
+  "$schema": "../public-edge/node_modules/wrangler/config-schema.json",
+  "name": "fairbanks-eagle-maintenance",
+  "main": "index.mts",
+  "compatibility_date": "2026-11-29",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "vars": {
+    "PUBLIC_HOST": "www.fairbankseagle.org",
+    "CLOUD_RUN_ORIGIN": "https://fairbanks-production-89400879355.us-east1.run.app",
+  },
+  "secrets": { "required": ["PAGES_ORIGIN_SECRET", "CRON_SECRET"] },
+  "triggers": { "crons": ["0 0 * * *"] },
+}

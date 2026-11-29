@@ -42,8 +42,9 @@ currently returns a provider rate-limit page after waiting and retrying; the
 existing API credential still lacks DNS/billing read access. The separate production
 OAuth client has been created and its generated secret retained only in encrypted
 operator storage and Secret Manager version 2. Google's invalid-code preflight
-returns `invalid_grant`, confirming the new credentials are accepted. Real SMTP
-and DNS backup/access still block cutover. No billing downgrade occurred.
+returns `invalid_grant`, confirming the new credentials are accepted. SMTP delivery and the full DNS backup are now verified (see the later
+checkpoint). Final source reconciliation, actual-domain acceptance and Vercel
+cron retirement still precede cutover completion and billing downgrade.
 
 The source was reached using Supabase CLI temporary credentials with verified
 TLS and explicit `SET ROLE postgres` inside read-only sessions. No source password
@@ -99,9 +100,9 @@ HTTPS Chromium fixture. Actual-domain browser checks are still pending.
 Application TypeScript and1,675 tests pass; edge TypeScript and 23 routing checks
 pass. No caching protocol or interface redesign is included in these host changes.
 
-Pending external access/settings: working production SMTP, Cloudflare dashboard
-access after its provider rate limit, DNS backup and exact rollback, and final
-actual-domain acceptance. Supabase's default hosted mailer cannot be reused as
+The Cloudflare dashboard is now authenticated; production SMTP and DNS backup
+are verified. Final source reconciliation, exact website routing/rollback,
+actual-domain acceptance and retirement of the source cron remain pending. Supabase's default hosted mailer cannot be reused as
 arbitrary SMTP, and staging's captured inbox must not be used for real
 signup/recovery. The available Infisical Resend key was rejected. Cloudflare's
 [Email Service pricing](https://developers.cloudflare.com/email-service/platform/pricing/)
@@ -123,6 +124,42 @@ sign-in requests only email/profile/OpenID scopes; [Google's documented basic
 identity exception](https://support.google.com/cloud/answer/15549945?hl=en) permits such sign-ins without a test-user allowlist. Broader
 Google API scopes require their own readiness checks.
 
+## SMTP and production maintenance checkpoint
+
+The user selected Cloudflare SMTP under the account's existing Workers Paid
+allowance. Sender authentication for `fairbankseagle.org` is enabled. A dedicated
+account-owned token grants Email Sending Write only; its value is retained on
+the encrypted operator volume and in production Secret Manager. No paid plan
+upgrade was needed. The complete DNS export was saved privately before adding
+mail authentication records; website DNS still points to Vercel.
+
+GoTrue's private production service sent signup and recovery emails successfully.
+Both arrived in the approved operator inbox with SPF, DKIM and DMARC passing.
+The signup link confirmed the temporary test account, its PKCE exchange and
+password sign-in passed, and the test account was deleted. Three original
+accounts remain; existing passwords were not changed. These checks do not
+replace actual-domain Google sign-in and authorization checks after cutover.
+
+The final API manifest enables the source's anonymous sign-in for public
+contributions, preserves its email sending rate and secure email-change settings,
+and restores production publication fencing before public invocation. Final
+service revisions and secret version references remain in private operator
+records. Anonymous contribution is an existing capability, not a new permission
+policy.
+
+`deploy/maintenance` preserves the existing daily 00:00 UTC temporary-account
+cleanup through a separate scheduled Worker. It uses a fresh server-only cron
+secret and the production origin credential, validates the exact target, rejects
+redirects, and has no public HTTP hostname. Four transport/authentication checks,
+generated bindings, current Workers types and deployment dry run pass; CI now
+checks the handler and its configuration. Deploy it after the final services
+are ready, then disable only the Fairbanks Vercel cron after actual-domain
+acceptance. The other projects' jobs remain intact.
+
+The user confirmed the remaining Vercel projects are personal/noncommercial
+and accepted Hobby's daily-cron timing window. Their main usage totals fit
+Hobby. Downgrade remains contingent on the new site's actual-domain acceptance.
+
 ## Latest source and Vercel audit
 
 A fresh read-only comparison on November 29 at 18:08 UTC matched all 51 public
@@ -139,9 +176,8 @@ The complete October 28–November 28 cycle reports approximately 109.7K CDN req
 2 GB transfer, 24 CPU minutes, 3.48 GB-hours memory and 7.84K function invocations;
 these main usage totals fit the current Hobby allowances. All configured cron
 expressions run daily. Jobhunt has 09:00 and 09:15 discovery/inbound jobs: Hobby's
-up-to-59-minute timing window can change their ordering. Confirmation of the other
-projects' personal/noncommercial eligibility and acceptable cron timing remains
-pending. Do not downgrade merely because Fairbanks moved or traffic fits. Source
+up-to-59-minute timing window can change their ordering. The user confirmed the other projects' personal/noncommercial eligibility
+and accepted the Hobby cron timing window. Do not downgrade merely because Fairbanks moved or traffic fits. Source
 and target production traffic checks must also pass first.
 
 ## Interface gate before production

@@ -40,6 +40,17 @@ jobs:
       - name: Type check
         run: npm run type-check
 
+      - name: Check production maintenance handler
+        run: |
+          npx tsc -p deploy/maintenance/tsconfig.json
+          node --test deploy/maintenance/maintenance.test.mjs
+
+      - name: Check production maintenance configuration
+        working-directory: deploy/public-edge
+        run: |
+          node node_modules/wrangler/bin/wrangler.js types --config ../maintenance/wrangler.jsonc ../maintenance/bindings.d.ts --include-runtime=false --include-main-module=false --check
+          node node_modules/wrangler/bin/wrangler.js deploy --dry-run --config ../maintenance/wrangler.jsonc --outdir /tmp/fairbanks-maintenance-check
+
       - name: Build
         run: npm run build
         env:
