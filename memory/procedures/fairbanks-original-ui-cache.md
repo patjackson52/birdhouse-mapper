@@ -17,6 +17,91 @@ Worktree `fairbanks-ui-cache`, branch `perf/full-ui-cache-20261128`, base
 Raw diagnostics/anonymous rendered documents are encrypted under
 `/Volumes/FairbanksMigration/ui-cache`, never committed or printed.
 
+## Implementation checkpoint: original components and live writer coverage
+
+The original map/list/detail, Puck pages/chrome, knowledge and maintenance
+components now have a prepared-public-data path in source. It preserves their
+components and styling; ordinary/private rendering retains the original account
+provider. This frontend code is NOT deployed and its publisher flag remains
+disabled. There is still no `/public/ui/current.json` handler, original document
+publisher, durable native asset manifest or deployed prepared-Next generation.
+Do not enable the frontend flag or switch the Worker to native prepared mode yet.
+
+The public adapter never opens an account database, inherits cached permissions,
+enqueues a mutation or replays private edits. Public permissions remain read-only.
+Tests exercise the actual knowledge/maintenance components with unavailable
+backends and a private database containing pending edits. The private database,
+queue and selected actor remain unchanged. Current-view checks omit credentials,
+reject older/cross-property data and recover on foreground/reconnect/events.
+Pending publication hides content while retaining its React state; a failed
+check cannot reopen known-pending content. Withdrawal removes it. Initial checking
+uses a screen-reader status without changing the production layout. Geometry is
+independently content-addressed and unchanged layers are reused. Build changes
+use document navigation, and prepared links retain original styles while avoiding
+live RSC prefetch/navigation. Live data changes also update published Puck content,
+theme, about content and the home/map fallback. Photo deletion cannot crash an
+open carousel; replacement images clear an earlier loading error.
+
+The related anonymous read plan now includes property identity, contribution
+settings, public knowledge, RLS-visible attachment metadata, maintenance and
+published assigned layers. It excludes technical source filenames/authors,
+private attachment names and arbitrary extra columns. Real capture, with a stable
+source revision, returned7 items,17 photos,3 public knowledge articles, maintenance
+for7 items,0 visible attachments/layers/author cards. It took1193ms for the nine
+base tables,595ms for related data and1879ms overall including the final witness.
+Provider warmth was uncontrolled; this is neither page-generation latency nor a
+full publication/map-load benchmark. Strict validation initially rejected three
+historical seeded UUIDs; the validator now follows PostgreSQL UUID syntax rather
+than requiring RFC4122 version/variant nibbles.
+
+The imported anonymous vault policy recursed into `vault_items` itself and caused
+attachment joins to fail with42P17. The staging-only
+`deploy/public-bootstrap/original_ui_vault_policy.sql` replaces that recursion
+with a fixed-site, public/approved/live-object eligibility helper. A rollback
+test and live anonymous API checks passed. Public contributions are currently
+disabled, so the anonymous metadata result is correctly0 public and0 private
+rows; this is not positive proof for the enabled-contribution case. Public photo
+rows remain17. This policy change altered no data rows or private visibility flags.
+
+`original_ui_publication.sql` is now APPLIED on B after deployment of compatible
+gateway fencing. It adds19 dependency tables, fixes no-org attachment/profile
+capture and adds fixed public-scope/witness function access for the encoder. Its
+rollback role check passed; the encoder still lacks public-schema table access.
+No synchronized row shapes changed, so no Dexie schema bump is required. The
+scope witness confirms public map/detail access and unrestricted public field
+keys in the retained configuration. The actual publisher must still APPLY that
+policy, including restricted-field and detail-withdrawal cases.
+
+The current API revision is `fairbanks-compat-cache-00004-25r`, gateway source
+blob `49423559d7e224c7b731bcadce46a8dd9562b1ab` (commit `8d504db`). Min0/max2,
+request billing, other containers and settings are preserved. OAuth callback/
+verification GETs, OTP, non-password token grants and administrative auth writes
+acquire publication intents; existing password/refresh grants remain independent.
+
+A live test exposed two issues before acceptance: deleting an auth user leaves
+an imported public profile behind, and the proxy could complete HTTP before its
+durable end acknowledgement. The test profile was removed under an acknowledged
+intent. A real HTTP regression reproduces the previous framing bug; the corrected
+gateway streams ordinary bodies through a final acknowledged chunk and defers
+redirect/bodyless headers until acknowledgement. This matters for request-billed
+compute: [Cloud Run's contract](https://docs.cloud.google.com/run/docs/container-contract#cpu)
+ties CPU allocation to active requests. Hosted late receipts were consistent with
+post-response work stalling; no CPU trace proves that was the sole cause.
+
+Fresh hosted fixtures now pass profile creation, password sign-in, token refresh,
+auth deletion and profile deletion, with publication receipts for every relevant
+write. Token grants return only the authenticated fixture subject/role and need
+no publication. Final SQL checks find0 fixture auth users, profiles, sessions,
+refresh tokens and open intents. Fixture identities/tokens/passwords and raw
+provider/test output remain encrypted. No business command was retried.
+
+Validation at this checkpoint:1630 tests in232 files, application TypeScript,
+29 public-cache tests and9 gateway tests pass. The Next production build also
+passes, including the carousel clamp/error-reset change. The deployable
+publisher/frontend image still needs its actual publisher and asset integration. Full prepared-interface parity,
+end-to-end regeneration timings, safe offline prepared reopening, hosted cache
+fault/race/media tests and asleep-provider proof remain UNVERIFIED.
+
 ## Verified findings
 
 - The production components are still present: HomeMapView/MapView, DetailPanel
@@ -112,11 +197,12 @@ anonymous-readable. Three real read-only captures took1272,1198 and1272ms, each
 with unchanged source revision and the counts above. Provider warmth was not
 controlled; these are capture diagnostics, not page or propagation benchmarks.
 
-The candidate dependency-trigger/grant SQL passed a transactional DDL rollback
+The dependency-trigger/grant SQL passed a transactional DDL rollback
 on the isolated clone: trigger count and capture-function definition were
-unchanged afterward, with zero business mutations. It has NOT been applied
-persistently. Deploy the gateway's signup/profile fencing before applying it.
-Add maintenance dependencies and complete the public projection inventory first.
+unchanged afterward, with zero business mutations. The expanded19-table version
+was subsequently applied after gateway deployment, as recorded above. Complete
+the public media/policy projection and publisher integration before enabling it
+as a full-interface cache.
 
 Remaining required work:
 

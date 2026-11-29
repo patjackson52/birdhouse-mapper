@@ -2,8 +2,10 @@
 
 ## Status
 
-Proposed; isolated implementation and verification in progress. No production
-cutover. Replaces the reduced public renderer as the intended version B UI.
+Proposed; original-component data adapters and writer coverage are implemented,
+but original-page publication/durable native assets and hosted cache acceptance
+remain incomplete. B currently serves the original live Next interface. No
+production cutover. Replaces the reduced public renderer as the intended cache.
 
 ## Context
 
@@ -42,6 +44,13 @@ Private/account queues remain separate. Authenticated and stateful requests,
 mutations, refresh, drafts, private files and RSC variants use the original live
 application with fresh authorization. Never cache a general Server Action or an
 arbitrary origin response merely because its URL looks public.
+
+The implemented adapter is read-only and does not seed account IndexedDB or
+permission stores. Maintenance and public knowledge are part of the read model;
+the nine-table map plan alone is insufficient. Prepared navigation uses ordinary
+document links to keep cached Next documents separate from live RSC responses.
+Public configuration changes select the original home/about/Puck components and
+theme. Initial freshness checking does not alter the original visible layout.
 
 Capture a complete generation before advancing the pointer. Check the database
 revision and outstanding writers after rendering; discard a generation crossed
