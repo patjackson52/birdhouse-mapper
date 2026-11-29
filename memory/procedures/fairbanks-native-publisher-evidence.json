@@ -1,12 +1,12 @@
 {
-  "checkpoint": "native-live-correctness-corrections-awaiting-build",
+  "checkpoint": "corrected-native-stable-awaiting-natural-idle-proof",
   "publicHost": "https://fairbanks-eagle-update-cache.patjackson52.workers.dev",
-  "liveWebRevision": "fairbanks-cache-00005-m6s",
-  "liveWebSource": "1bd5da1c8607eab84839104d5a059753831afc7b",
-  "liveWorkerVersion": "b41dca4a-53b6-4d24-a561-0c4deecf94fb",
+  "liveWebRevision": "fairbanks-cache-00006-x5t",
+  "liveWebSource": "06fd1d8635ce9a8153d64bdfee65b49bc279cf61",
+  "liveWorkerVersion": "43a160af-b2bd-4814-9640-93a08dd7cfc8",
   "publicDocumentMode": "native",
   "nativePublicationEnabled": true,
-  "installedRevision": "164",
+  "installedRevision": "179",
   "documents": 5,
   "browserAssets": 250,
   "mediaObjects": 35,
@@ -50,20 +50,10 @@
     "liveLoginForm": true,
     "pageExceptions": 0,
     "directPublicApiRequests": 0,
-    "rscPrefetchIncludedInFirstHarness": false
+    "rscPrefetchIncludedInFirstHarness": false,
+    "correctedHarnessRscRequests": 0,
+    "listNavigationAndDeepLinkPassed": true
   },
-  "sourceReviewCorrectionsAwaitingDeployment": [
-    "property/build reload and hidden previous view",
-    "local request generation and shared pending barrier",
-    "honor rejected shared floor",
-    "public document links/deep links",
-    "revision-witnessed document404/503 and background denials",
-    "offline restrictive pruning and late response guards",
-    "witnessed image-only503 guard",
-    "monotonic failure cleanup and withdrawal recovery",
-    "fresh live B configuration and anonymous eligibility",
-    "join nested artifact tasks"
-  ],
   "validation": {
     "targetedRegressionsPassed": true,
     "applicationTypesPassed": true,
@@ -72,17 +62,94 @@
     "accountBoundOfflineBrowserPassed": true,
     "publicationRuntimePassed": true,
     "repositoryTestsPassed": 1663,
-    "repositoryFilesPassed": 244
+    "repositoryFilesPassed": 244,
+    "latestRootAndEdgeTypesPassed": true
   },
   "remaining": [
-    "deploy corrected generation",
-    "hosted navigation/RSC and parity acceptance",
-    "positive update/layer/file/auth acceptance",
-    "native load/propagation benchmarks",
-    "asleep-provider no-wake proof",
-    "closing deployed reviews"
+    "natural provider idle and no-wake public reads",
+    "final sanitized checkpoint commit"
   ],
   "productionDnsChanged": false,
   "productionSupabaseChanged": false,
-  "privateValuesIncluded": false
+  "privateValuesIncluded": false,
+  "liveWorkerSource": "712ccf5e",
+  "latestHashProof": {
+    "nativeGenerationInstalled": true,
+    "revision": "179",
+    "generationTimings": {
+      "artifactsMs": 4884,
+      "captureMs": 851,
+      "renderMs": 612,
+      "totalMs": 6391
+    },
+    "manifestBodiesHashVerified": 10,
+    "documents": 5,
+    "documentsHashVerified": true,
+    "currentViewMatchesInstalledGeneration": true,
+    "mediaSampleHashesVerified": 3,
+    "immutableAssetTypesVerified": [
+      "application/javascript",
+      "text/css",
+      "image/png"
+    ],
+    "rows": {
+      "items": 7,
+      "photos": 17,
+      "updates": 0,
+      "knowledge": 3
+    },
+    "nativeDocumentServingVerified": true,
+    "providerWarmthUncontrolled": true,
+    "privateValuesPrinted": false
+  },
+  "hostedWithdrawalChecks": {
+    "withdrawalPublished": true,
+    "nativeDenied": true,
+    "cookieNeutral": true,
+    "rscNeutral": true,
+    "loginNeutral": true,
+    "restored": true
+  },
+  "hostedOfflineChecks": {
+    "preparedOnline": true,
+    "workerControlled": true,
+    "offlineCurrentRejected": true,
+    "cachedDocumentProvenance": true,
+    "offlineOriginalDetails": true,
+    "offlinePhotoDecoded": true,
+    "reconnectedCurrent": true
+  },
+  "authAndCleanupChecks": {
+    "created": true,
+    "passwordLogin": true,
+    "tokenRefresh": true,
+    "tokenFlowsNeedNoPublication": true,
+    "profileExists": true,
+    "createPublication": true,
+    "deleted": true,
+    "deletePublication": true,
+    "profileDeletePublication": true,
+    "fixtureClean": true,
+    "noUnexpectedMemberships": true,
+    "publicationRevisionAdvanced": true
+  },
+  "guardedStandingDesktopConfirmation": {
+    "method": "same-host-confirmed-SQL-ack-to-original-visible-detail-v2",
+    "samples": 1,
+    "confirmedToVisibleMs": 22613,
+    "socketEstablished": true,
+    "matchingCurrentAndCompletionNotification": true,
+    "finalVisibilityRecheckedAfterTwoFrames": true,
+    "publicationReceipt": true,
+    "fixtureClean": true,
+    "businessRetried": false,
+    "normalLatencyDistributionMeasured": false,
+    "freshAndReconnectPropagationCohortsMeasured": false
+  },
+  "deferredLimitations": [
+    "1\u20132second update target missed",
+    "mobile home revisit about7seconds",
+    "positive real layer/update/attachment matrices not inferred from zero dataset counts",
+    "provider-gated cold-write and additional network-location timing not measured"
+  ]
 }

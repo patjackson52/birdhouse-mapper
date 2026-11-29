@@ -16,20 +16,26 @@ main commits,93 experimental commits. The shared checkouts are preserved.
 
 ## Interface gate before production
 
-The prepared public renderer is a separate lightweight implementation. Its map
-uses simple Leaflet popups instead of the original React detail bottom sheet;
-header, navigation, controls and layout differ. It draws default-visible
-geometry but lacks the full original layer controls. “Full map & layers” opens
-the original Next map using `?full=1`; it is a switch between interfaces.
+The user's choice is the original production interface, including its mobile
+bottom sheet and full map controls. No further interface clarification is needed.
+The earlier reduced renderer and its “Full site”/“Full map & layers” links were
+rejected. That historical experiment's timings do not establish original-interface
+readiness.
 
-The measured public-load medians in
-[the completed experiment report](fairbanks-update-driven-cache.md) therefore
-describe the reduced public interface, not feature-equivalent readiness of the
-original full map. Cache correctness/privacy acceptance remains valid within
-that scope. The user has been told this explicitly. Their preferred production
-interface is pending clarification; do not treat the reduced UI as implicitly
-approved for the domain cutover. Full interface restoration would need
-implementation, interaction/visual parity checks and new timing measurements.
+The replacement is now deployed on isolated version B with original Next
+components and prepared public data/documents. Original mobile/desktop checks,
+withdrawal/live-variant checks and hosted safe offline reopening pass. See
+[fairbanks-native-cache-results.md](fairbanks-native-cache-results.md) for current
+commits, deployment and fresh comparable timings. Desktop map loading improves,
+but mobile landing revisits regress and update propagation is about22seconds;
+the1–2second target is not accepted. Further cache redesign is deferred at the
+user's requested stable checkpoint.
+
+PR340 still needs the current full-interface commits and evidence carried into
+its release head; do not merge its earlier reduced-renderer head thinking it
+contains this restoration. Production-specific configuration and the remaining
+source reconciliation, mail, OAuth/domain and rollback gates below still apply.
+The isolated B feature/host gates must not be broadened silently for production.
 
 ## Preparation completed
 
@@ -57,7 +63,9 @@ implementation, interaction/visual parity checks and new timing measurements.
 
 ## Production gates
 
-1. Resolve the user-visible interface decision and verify the selected behavior.
+1. Preserve the selected original interface and verify the production-specific
+   configuration against the current original-interface evidence; retain the
+   documented loading/propagation limitations.
 2. Create/review the release PR and pass required CI before merge. Main currently
    auto-deploys Vercel and runs the existing Supabase migration workflow; review
    their effects and retain a working rollback deployment.

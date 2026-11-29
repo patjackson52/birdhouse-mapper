@@ -1,64 +1,42 @@
 # Version B original-interface cache
 
-Status: active hosted acceptance/review, November28,2026. Version B serves
-prepared original Next documents on the isolated experimental URL:
-https://fairbanks-eagle-update-cache.patjackson52.workers.dev . Production DNS,
-Supabase data and Supabase Pro remain unchanged. No merge/cutover is accepted
-from the earlier reduced-interface timings.
+Status: original-interface staging implementation is stable, November28,2026.
+Final natural-idle/provider verification is pending. Production DNS, source
+Supabase data and Supabase Pro remain unchanged; production promotion is separate.
 
-Worktree `fairbanks-ui-cache`, branch `perf/full-ui-cache-20261128`, base
-`82a75175`. Raw captures, records, browser screenshots and operator diagnostics
-remain encrypted under `/Volumes/FairbanksMigration/ui-cache`.
+URL: https://fairbanks-eagle-update-cache.patjackson52.workers.dev
 
-## Current checkpoint: installed original interface, corrections awaiting deployment
+The current result and measured tradeoffs are recorded in
+[fairbanks-native-cache-results.md](fairbanks-native-cache-results.md), with closed
+numerical evidence in `fairbanks-native-load-evidence.json`. Read those current
+results before the historical checkpoints below. The old reduced-renderer timing
+figures are not evidence of equivalent original-interface loading.
 
-Web `fairbanks-cache-00005-m6s` uses source `1bd5da1`; Worker
-`b41dca4a-53b6-4d24-a561-0c4deecf94fb` enables native publication/serving from
-`0cd7eada`. Native revision164 is installed: five genuine Next documents,
-250 browser assets,35 raster objects,7 items,17 photos,0 updates,3 knowledge
-articles,0 layers. All10 manifest/component body hashes, all document hashes,
-current-view equality and sampled asset/media bytes pass independent reads.
-The installed publisher recorded capture1537ms, artifacts4998ms, render643ms,
-total7220ms. Provider warmth was uncontrolled and artifacts were already staged.
-This is an internal preparation duration, not commit-to-client or map-load time.
+- Web `fairbanks-cache-00006-x5t` / source `06fd1d8`; Worker
+  `43a160af-b2bd-4814-9640-93a08dd7cfc8` / source `712ccf5`.
+- Original mobile bottom sheet/desktop panel/photos/fullscreen/list links pass;
+  no alternate full-site/full-map links. Public API/RSC counts0 in24 measured visits.
+- Complete generation/hash checks, real whole-view withdrawal/live cookie/RSC/login
+  neutralization and restore, real-transport-cut hosted offline reopening/photo/
+  reconnect, password/token refresh and exact fixture cleanup pass.
+- Full suite1663 tests/244files, app/edge types, production build and browser/
+  publication fixtures pass. Independent source and bounded deployed privacy
+  review reports no remaining material blocker.
+- Fresh desktop map1.44s versus6.43s Supabase; mobile4.71s versus9.66s, using
+  equivalent physical readiness. Native current/state checks add about0.02s.
+  Home loading does not improve; mobile home revisit regresses to7.00s.
+- Separate guarded SQL-acknowledgement→standing-detail confirmation22.613s;
+  the1–2second target is missed. An earlier five-trial series is explicitly
+  diagnostic. Internal prepared generation6.963s with previously staged assets;
+  initial corrected-build generation51.699s with uncontrolled provider warmth.
+- No further caching/performance redesign is being added at this stable checkpoint.
+  Remaining target misses and unmeasured cohorts are recorded as limitations.
 
-Original and cached desktop/mobile interaction checks pass six route visits,
-original details/photos, mobile bottom sheet, desktop panel, fullscreen/Escape,
-live login form and absence of the former reduced-interface links. Native visits
-made zero direct API-host requests versus76/78 for original-origin visits.
-That first harness did not count same-origin RSC prefetch: it is not a no-wake
-proof. The updated harness counts RSC/actions/prefetch and exercises list-to-map
-links. It waits for seven list cards before comparing layout metrics.
-
-Independent source reviews found correctness gaps. Corrections now include:
-
-- Hide/reload after a missed property/build change; reject delayed pre-pending
-  current responses using local request generations and an origin-wide persisted
-  barrier. Honor shared higher revision floors before applying/reloading.
-- Public list/footer/map links use original document navigation, preserving map
-  deep links without live Next prefetch. Removed public pages return an
-  authoritative revision-stamped404; cookie/RSC live B config reads are fresh.
-- Public offline HTML and rasters share a revision floor and Web Lock. Restrictive
-  views prune older bytes; pending/withdrawn views block reopening. Document,
-  background-document and witnessed media503 denials advance that guard before
-  late responses can write. Failure cleanup preserves the authority record.
-  Withdrawal recovery remains tied to its own revision.
-- B anonymous live variants check current eligibility and use neutral config
-  after whole-view withdrawal, including the shared login layout. Authentication
-  remains live; captured renders use their already-witnessed revision.
-- Nested build/media tasks join outstanding work before returning a failure.
-
-The corrected source is not yet the hosted generation. Targeted held-response,
-shared-tab, negative-document and offline browser regressions pass. The public
-native React offline fixture and separate account-bound workspace browser fixture
-pass, as do publication-runtime and application/edge type checks. The full suite passes1663 tests in244 files, with application and edge TypeScript
-checks passing.
-
-Remaining acceptance: deploy this correction, install its new build once, rerun
-hosted navigation/visual checks and positive layer/update/file/auth workflows;
-measure native load and commit-to-client propagation separately; verify asleep
-providers/no backend wake; obtain closing deployed reviews. Keep the goal active.
-Avoid further speculative performance tuning; report measured target misses.
+Worktree `fairbanks-ui-cache`, branch `perf/full-ui-cache-20261128`, base82a75175.
+Raw records, credentials, screenshots and diagnostics stay encrypted under
+`/Volumes/FairbanksMigration/ui-cache`; values are not committed or printed.
+Production release still needs current commits/evidence and its own preflight,
+source reconciliation, mail/OAuth/domain and rollback gates.
 
 ## Earlier checkpoints (historical; superseded by the status above)
 
