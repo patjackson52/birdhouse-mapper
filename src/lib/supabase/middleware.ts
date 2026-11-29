@@ -48,8 +48,20 @@ export async function updateSession(request: NextRequest) {
   // Explicit experimental infrastructure endpoints implement their own checks.
   // Readiness never refreshes a session or starts tenant/admin initialization.
   if (process.env.FAIRBANKS_PUBLIC_EDGE_ENABLED === 'true' &&
-      ['/api/public-readiness','/api/public-media'].includes(pathname)) {
+      ['/api/public-readiness','/api/public-media','/api/public-cache'].includes(pathname)) {
     return NextResponse.next();
+  }
+  // External ingress strips x-fieldmapper-* headers. Only the publisher's
+  // loopback render may carry this ephemeral ticket; RootLayout independently
+  // verifies its live registry entry before using any prepared data.
+  if (process.env.FAIRBANKS_ORIGINAL_UI_CACHE === 'true' &&
+      process.env.FAIRBANKS_STAGING_HOST === 'fairbanks-eagle-update-cache.patjackson52.workers.dev' &&
+      /^https:\/\/fairbanks-eagle-update-cache\.patjackson52\.workers\.dev$/.test(publicOrigin) &&
+      /^[a-f0-9]{64}$/.test(request.headers.get('x-fieldmapper-public-render') ?? '') &&
+      !request.headers.has('cookie') && !request.headers.has('authorization')) {
+    const forwarded = new Headers(request.headers);
+    forwarded.set('x-tenant-source', 'custom_domain');
+    return NextResponse.next({ request: { headers: forwarded } });
   }
   // Next standalone may construct request.url using the container's loopback
   // address. Redirects must use the validated browser-facing origin.

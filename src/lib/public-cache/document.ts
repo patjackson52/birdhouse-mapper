@@ -1,6 +1,6 @@
 /** Only complete anonymous document requests may use a prepared Next document.
  * RSC/action/auth/draft variants retain the original live routing. */
-import type { SiteConfig } from '@/lib/config/types';
+import type { SiteConfig } from '../config/types';
 const routes = new Set(['/', '/map', '/about', '/list']);
 const reserved = new Set(['api', 'admin', 'account', 'manage', 'org', 'platform', 'setup', 'login', 'signin', 'signup',
   'onboard', 'p', 'items', 'invite', 'species', 'knowledge', 'go', 'offline', 'public', '_edge', '_next', 'map', 'about', 'list']);
@@ -89,7 +89,7 @@ export async function captureOriginalDocument(
   const bytes = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
-  const html = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  const html = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes);
   if (!/^<!doctype html>/i.test(html.trimStart()) || !/<\/html>\s*$/i.test(html) ||
       !html.includes('self.__next_f.push') || !html.includes('/_next/static/')) {
     throw Error('Incomplete Next document');

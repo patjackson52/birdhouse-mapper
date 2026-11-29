@@ -6,6 +6,8 @@ import { readWebp } from "./media.mts";
 import { logScan } from "./qr.mts";
 import { offlineShell } from "../offline/shell.mts";
 import { faviconSVG, render, renderPending } from "./render.mts";
+import { nativeArtifactAdmin, nativeStatic } from './native-artifacts.mts';
+import { nativeRouting } from './native-routing.mts';
 
 const headers = {
   "cache-control": "private, no-store",
@@ -175,6 +177,16 @@ export async function dispatch(
     path = url.pathname;
   if (url.protocol !== "https:" || url.host !== env.PUBLIC_HOST)
     return result(404);
+  if (path.startsWith('/_edge/native/')) {
+    if (!(await authorized(req, env.EDGE_FENCE_SECRET))) return result(404);
+    return nativeArtifactAdmin(req, env);
+  }
+  if (path.startsWith('/_next/static/') && (env.NATIVE_PUBLICATION_ENABLED === 'true' || env.PUBLIC_DOCUMENT_MODE === 'native')) {
+    const native = await nativeStatic(req, env);
+    if (native) return native;
+  }
+  const nativeResponse = await nativeRouting(req, env);
+  if (nativeResponse) return nativeResponse;
   if (
     (path === "/_edge/offline/shell" || path === "/_edge/offline/ping") &&
     !url.search &&

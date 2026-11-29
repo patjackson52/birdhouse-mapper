@@ -6,6 +6,7 @@ import type { HeaderBarProps } from '../../types';
 import { resolveLink } from '../../fields/link-utils';
 import { IconRenderer } from '../../icons/IconRenderer';
 import { AuthActions } from './AuthActions';
+import { usePublicCache } from '@/lib/public-cache/client';
 
 const bgClasses = {
   primary: 'bg-[var(--color-primary)] text-white',
@@ -47,8 +48,11 @@ export function HeaderBar({
   showAuthActions,
 }: HeaderBarProps) {
   const config = useConfig();
+  const prepared = usePublicCache();
   const alignClass = layout === 'centered' ? 'text-center' : 'text-left';
-  const displayLogo = logoUrl || (config.logoUrl ? getLogoUrl(config.logoUrl, 'original.png') : null);
+  const displayLogo = logoUrl || (config.logoUrl ? (prepared.prepared
+    ? prepared.view?.photoUrls[config.logoUrl + '/original.png'] ?? '/public/ui/media/unavailable'
+    : getLogoUrl(config.logoUrl, 'original.png')) : null);
   const isGrouped = taglinePosition === 'grouped' && showTagline && config.tagline;
 
   const nameNode = (

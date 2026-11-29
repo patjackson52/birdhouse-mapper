@@ -10,7 +10,7 @@
     "test:runtime": "npm run test:publication",
     "test:offline": "npm run build && node --experimental-strip-types offline/browser-test.mjs",
     "deploy": "wrangler deploy --durable-objects-code-update-mode immediate",
-    "test:publication": "npm run build && node ../../node_modules/vitest/vitest.mjs run --root ../.. deploy/public-edge/test/publication.test.mts deploy/public-edge/test/publication-runtime.test.mts"
+    "test:publication": "npm run build && node ../../node_modules/vitest/vitest.mjs run --root ../.. deploy/public-edge/test/publication.test.mts deploy/public-edge/test/publication-runtime.test.mts deploy/public-edge/test/native-runtime.test.mts"
   },
   "dependencies": {
     "@neondatabase/serverless": "1.2.2",

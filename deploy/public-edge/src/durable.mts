@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { neon } from '@neondatabase/serverless';
 import { canonical, digest, prepare, revision, type Prepared, type Manifest } from './publication.mts';
 import { uuid, opaque, type Snapshot } from './snapshot.mts';
+import { attachNative, readNativePreparation, nativeView, validateNative } from './native-publication.mts';
 
 type Pointer={protocol:1;revision:string;property:string;manifest:string;components:Manifest['components'];publishedAt:number|null;readyAt:number;recovered?:boolean};
 type PropertyDiagnostics={incarnation:string;pointer:Pointer|null;bodies:number};
@@ -31,16 +32,23 @@ export class PropertyPublication extends DurableObject<Env>{
  testFault(stage:string){if(this.env.PUBLICATION_TESTS_ENABLED!=='true')throw Error('Test controls disabled');if(!['body-storage','pointer-update','pointer-ack'].includes(stage))throw Error('Unknown fault');this.ctx.storage.sql.exec('INSERT OR IGNORE INTO faults VALUES(?)',stage);}
  private fault(stage:string){const found=this.ctx.storage.sql.exec('DELETE FROM faults WHERE stage=? RETURNING stage',stage).toArray();if(found.length)throw Error('Injected publication failure');}
  async install(serialized:string){
-  if(serialized.length>10000000)throw Error("Prepared publication exceeds bound");
+  if(serialized.length>16000000)throw Error("Prepared publication exceeds bound");
   const prepared=JSON.parse(serialized) as Prepared;
   const previous=this.current();if(BigInt(this.state().revision)>=BigInt(prepared.revision)){
    if(this.state().revision===prepared.revision && previous && this.state().pointer_ack===null){this.ctx.storage.sql.exec('UPDATE state SET pointer_ack=?,recovered=1 WHERE id=1 AND revision=? AND pointer_ack IS NULL',Date.now(),prepared.revision);await this.ctx.storage.sync();}
    return this.current();
   }
-  if(!uuid.test(prepared.property)||prepared.snapshot.property.id!==prepared.property||prepared.bodies.length!==9)throw Error('Invalid prepared publication');
+  const required=['markers','types','property','settings','branding','geometry','media','redirects'];
+  const kinds=Object.keys(prepared.manifest.components);
+  if(!uuid.test(prepared.property)||prepared.snapshot.property.id!==prepared.property||prepared.manifest.protocol!==1||
+    prepared.manifest.revision!==prepared.revision||prepared.manifest.property!==prepared.property||
+    prepared.bodies.length!==kinds.length+1||new Set(prepared.bodies.map(b=>b.kind)).size!==prepared.bodies.length||
+    required.some(kind=>!kinds.includes(kind))||kinds.some(kind=>![...required,'native','nativeGeometry'].includes(kind)))throw Error('Invalid prepared publication');
   const manifest=prepared.bodies.find(b=>b.kind==='map');if(!manifest||manifest.json!==canonical(prepared.manifest))throw Error('Missing manifest');
   for(const [kind,hash] of Object.entries(prepared.manifest.components))if(!prepared.bodies.some(b=>b.kind===kind&&b.hash===hash))throw Error('Incomplete publication');
   for(const body of prepared.bodies)if(!opaque.test(body.hash)||await digest(body.json)!==body.hash)throw Error('Invalid immutable body');
+  const native=prepared.bodies.find(body=>body.kind==='native');
+  if(native)await validateNative(JSON.parse(native.json),prepared,this.env);
   this.fault('body-storage');
   // Stage complete bodies durably first. An interrupted stage advertises no pointer.
   this.ctx.storage.transactionSync(()=>{
@@ -162,9 +170,23 @@ export class SiteDirectory extends DurableObject<Env>{
   if(this.ctx.storage.sql.exec("DELETE FROM faults WHERE stage='after-commit' RETURNING stage").toArray().length)throw Error('Injected postcommit failure');
   this.phase('capture');
   const rows=await sql`SELECT edge.capture_publication() publication`;
-  const raw=rows[0]?.publication;
+  let raw=rows[0]?.publication;
+  let nativeData:Awaited<ReturnType<typeof readNativePreparation>>|null=null;
+  if(this.env.NATIVE_PUBLICATION_ENABLED==='true'&&raw?.snapshot){
+   this.phase('native-render');
+   const response=await fetch(this.env.CLOUD_RUN_ORIGIN+'/api/public-cache',{method:'POST',redirect:'manual',cache:'no-store',
+    headers:{'user-agent':'Fairbanks-Native-Publisher/1.0','x-forwarded-host':this.env.PUBLIC_HOST,'x-forwarded-proto':'https',
+     'x-fieldmapper-origin-secret':this.env.PAGES_ORIGIN_SECRET,'x-public-publisher':this.env.EDGE_FENCE_SECRET},signal:AbortSignal.timeout(120000)});
+   this.ctx.storage.sql.exec('UPDATE recovery SET last_http=? WHERE id=1',response.status);
+   nativeData=await readNativePreparation(response);
+   if(nativeData.native.revision!==raw.revision)throw Error('Native revision advanced');
+   const view=nativeView(nativeData.native),publicRows=view.rows as Record<string,unknown>;
+   raw={...raw,geometry:nativeData.legacyGeometry,snapshot:{...raw.snapshot,
+    markers:(publicRows.items as Array<{status:string}>).filter(item=>item.status!=='removed'),types:publicRows.item_types,property:{...raw.snapshot.property,mapAllowed:view.canViewMap}}};
+  }
   this.phase('projection');
   const prepared=await prepare(raw);const rev=revision(raw?.revision);
+  if(nativeData&&prepared)await attachNative(prepared,nativeData,this.env);
   if(BigInt(rev)<BigInt(this.state().source_revision))throw Error('Older publication');
   const prior=this.binding();const priorView=prior.property?await this.property(prior.property).view():null;
   const priorMedia=priorView?(JSON.parse(priorView.snapshotJson) as Snapshot).media.map(m=>m.id):[];
@@ -186,6 +208,7 @@ export class SiteDirectory extends DurableObject<Env>{
     for(const m of prepared.snapshot.media)if(!(await this.env.MEDIA.head('edge-projected/'+m.id)))throw Error('Missing durable media');
    }
    this.phase('body-and-pointer');
+   if(nativeData){const final=await sql`SELECT edge.capture_publication() publication`;if(final[0]?.publication?.revision!==rev||final[0]?.publication?.openIntents!==0)throw Error('Native source changed before publication');}
    phases=await this.property(prepared.property).install(JSON.stringify(prepared));
   }
   this.phase('binding');
@@ -216,6 +239,10 @@ export class SiteDirectory extends DurableObject<Env>{
  async eligible(hash:string):Promise<{property:string;binding:Binding;pointer:Pointer}|null>{const pointer=await this.current();return pointer&&[pointer.manifest,...Object.values(pointer.components)].includes(hash)?{property:pointer.property,binding:pointer.binding,pointer}:null;}
  async body(hash:string):Promise<{json:string;kind:string}|null>{const approved=await this.eligible(hash);if(!approved)return null;const body=await this.property(approved.property).body(hash);if(!(await this.eligible(hash)))return null;return body?{json:body.json,kind:body.kind}:null;}
  async media(id:string){const p=await this.current();if(!p)return false;const allowed=await this.property(p.property).hasMedia(id);const after=await this.current();return allowed&&after?.revision===p.revision&&after.binding.epoch===p.binding.epoch;}
+ async native():Promise<{json:string;revision:string}|null>{const p=await this.current();if(!p?.components.native)return null;
+  const body=await this.property(p.property).body(p.components.native);if(!body||body.kind!=='native')return null;
+  const after=await this.current();if(after?.revision!==p.revision||after.binding.epoch!==p.binding.epoch)throw Error('Native binding changed');
+  return {json:body.json,revision:p.revision};}
  preparedMedia(id:string):boolean{const row=this.ctx.storage.sql.exec<{media:string}>('SELECT media FROM preparation WHERE id=1').toArray()[0];return row?JSON.parse(row.media).includes(id):false;}
  claimWarm(){const state=this.state();if(state.warm_after>Date.now())return false;this.ctx.storage.sql.exec('UPDATE binding SET warm_after=? WHERE id=1',Date.now()+60000);return true;}
  async diagnostics():Promise<{serverNow:number;incarnation:string;binding:Binding;pending:boolean;jobs:number;property:PropertyDiagnostics|null;recovery:{failures:number;phase:string;attempted_at:number;last_http:number|null;media_failed:number|null};waitingJobs:number;earliestLeaseDeadlineMs:number|null;runtime:string;environmentValid:boolean;failure:{kind:string|null;category:string|null}}>{const binding=this.binding();return {serverNow:Date.now(),incarnation:this.incarnation,binding,pending:!!this.state().blocked,jobs:this.ctx.storage.sql.exec<{n:number}>('SELECT count(*) n FROM jobs').one().n,property:binding.property?await this.property(binding.property).diagnostics():null,recovery:this.ctx.storage.sql.exec<{failures:number;phase:string;attempted_at:number;last_http:number|null;media_failed:number|null}>('SELECT failures,phase,attempted_at,last_http,media_failed FROM recovery WHERE id=1').one(),waitingJobs:this.ctx.storage.sql.exec<{n:number}>('SELECT count(*) n FROM jobs WHERE ready=0').one().n,earliestLeaseDeadlineMs:this.ctx.storage.sql.exec<{deadline:number|null}>('SELECT min(deadline) deadline FROM jobs WHERE ready=0').one().deadline,runtime:'publication-20261128-manual-v2',environmentValid:this.env.CLOUD_RUN_ORIGIN==='https://fairbanks-cache-89400879355.us-east1.run.app'&&typeof this.env.PAGES_ORIGIN_SECRET==='string'&&this.env.PAGES_ORIGIN_SECRET.length>=32,failure:this.ctx.storage.sql.exec<{kind:string|null;category:string|null}>('SELECT kind,category FROM failure WHERE id=1').one()};}

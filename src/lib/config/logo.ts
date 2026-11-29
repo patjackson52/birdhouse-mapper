@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/client';
+import { preparedPhotoUrl } from '@/lib/public-cache/client';
 
 export type LogoVariant =
   | 'original.png'
@@ -15,6 +16,8 @@ const DEFAULT_LOGO_PATH = '/defaults/logos/fieldmapper.png';
  * If basePath is null, returns the default logo path.
  */
 export function getLogoUrl(basePath: string | null, variant: LogoVariant): string {
+  const prepared = preparedPhotoUrl(basePath ? `${basePath}/${variant}` : DEFAULT_LOGO_PATH);
+  if (prepared) return prepared;
   if (!basePath) return DEFAULT_LOGO_PATH;
 
   const supabase = createClient();

@@ -19,13 +19,40 @@ Raw diagnostics/anonymous rendered documents are encrypted under
 
 ## Implementation checkpoint: original components and live writer coverage
 
+The native publisher and R2 artifact transport are now implemented in source.
+`POST /api/public-cache` is separately credential-gated, B-only, accepts no
+business input and uses the restricted encoder witness plus actual anonymous
+reads. It applies map/detail/field policy before HTML/Flight serialization,
+renders the original Next documents with an ephemeral loopback ticket, retains
+original raster bytes and captures browser build files without server bundles
+or source maps. Source revision/open writers are checked after preparation.
+The Worker can attach native documents/data/geometry to the existing atomic
+pointer, verifies blobs AND immutable build aliases before installation, and
+has guarded native HTML/current-data/media/manifest routes. Both deployment
+switches remain OFF (`PUBLIC_DOCUMENT_MODE=origin`,
+`NATIVE_PUBLICATION_ENABLED=false`); this is not hosted cache acceptance.
+
+`original_ui_media.sql` is APPLIED on the isolated clone through an acknowledged
+publication intent, once only. Its transactional rollback check approved all17
+anonymous-visible photo objects. The encoder receives only fixed-scope public
+raster eligibility/version metadata, with no private object path/file authority
+returned. No business rows changed. The full suite passed1633 tests in234 files,
+followed by two explicit field-policy tests (including removal of old media
+aliases). Application/edge TypeScript and the production build pass. All22 edge
+routing tests and the existing four durable runtime tests pass. The new native
+Miniflare test proves missing R2 artifacts prevent pointer publication, durable
+retry recovers after upload, an evicted cache/object serves native data/documents/
+code/images without origin/SQL reads, and a fenced withdrawal denies old media.
+These fixture tests do not replace the remaining real hosted parity/offline/
+freshness/asleep-provider acceptance.
+
 The original map/list/detail, Puck pages/chrome, knowledge and maintenance
 components now have a prepared-public-data path in source. It preserves their
 components and styling; ordinary/private rendering retains the original account
 provider. This frontend code is NOT deployed and its publisher flag remains
-disabled. There is still no `/public/ui/current.json` handler, original document
-publisher, durable native asset manifest or deployed prepared-Next generation.
-Do not enable the frontend flag or switch the Worker to native prepared mode yet.
+disabled in the last accepted live revision. Native handlers/publisher/assets are
+now in source as described above; no deployed prepared-Next generation has been
+accepted. Do not switch the Worker to native serving before hosted verification.
 
 The public adapter never opens an account database, inherits cached permissions,
 enqueues a mutation or replays private edits. Public permissions remain read-only.

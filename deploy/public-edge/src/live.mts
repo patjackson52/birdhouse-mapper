@@ -32,8 +32,8 @@ async function snapshot(p:Pointer){
  const manifest:Manifest={protocol:1,revision:p.revision,property:p.property,components:p.components};
  if(await digest(canonical(manifest))!==p.manifest)throw new Denial(503);
  if(manifest.protocol!==1||manifest.revision!==p.revision||manifest.property!==p.property||canonical(manifest.components)!==canonical(p.components))throw new Denial(503);
- const names=(Object.keys(p.components) as ComponentName[]).filter(name=>name!=='redirects');
- const values=Object.fromEntries(await Promise.all(names.map(async name=>[name,await body(p.components[name])])));
+ const names=(Object.keys(p.components) as ComponentName[]).filter(name=>name!=='redirects'&&name!=='native'&&name!=='nativeGeometry');
+ const values=Object.fromEntries(await Promise.all(names.map(async name=>[name,await body(p.components[name]!)])));
  const data=project({property:{...values.property as object,...values.settings as object},landing:(values.branding as {landing:unknown}).landing,markers:values.markers,types:values.types,media:values.media});
  if(!data||data.property.id!==p.property)throw new Denial(503);
  return {data,geometry:values.geometry};

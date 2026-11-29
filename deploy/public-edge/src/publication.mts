@@ -1,8 +1,9 @@
 import { project, type Snapshot, uuid, opaque } from './snapshot.mts';
 
-export type ComponentName = 'markers' | 'types' | 'property' | 'settings' | 'branding' | 'geometry' | 'media' | 'redirects';
+export type BaseComponentName = 'markers' | 'types' | 'property' | 'settings' | 'branding' | 'geometry' | 'media' | 'redirects';
+export type ComponentName = BaseComponentName | 'native' | 'nativeGeometry';
 export type Body = { hash: string; kind: ComponentName | 'map'; json: string };
-export type Manifest = { protocol: 1; revision: string; property: string; components: Record<ComponentName,string> };
+export type Manifest = { protocol: 1; revision: string; property: string; components: Record<BaseComponentName,string> & Partial<Record<'native'|'nativeGeometry',string>> };
 export type Prepared = { revision: string; property: string; manifest: Manifest; bodies: Body[]; snapshot: Snapshot };
 const encoder = new TextEncoder();
 export async function digest(value: string) {
@@ -66,7 +67,7 @@ export async function prepare(raw: unknown): Promise<Prepared|null> {
  if(encoder.encode(canonical(snapshot)).length>500000)throw Error('Compact snapshot exceeds bound');
  const geometry=geometries(value.geometry);
  if(!Array.isArray(value.redirects)||value.redirects.length>10000||value.redirects.some(v=>typeof v!=='string'||!/^[a-z0-9][a-z0-9-]{0,159}$/.test(v)))throw Error('Invalid public redirects');
- const components: Record<ComponentName,unknown>={...compactComponents(snapshot),geometry,redirects:value.redirects};
+ const components: Record<BaseComponentName,unknown>={...compactComponents(snapshot),geometry,redirects:value.redirects};
  const bodies: Body[]=await Promise.all((Object.entries(components) as [ComponentName,unknown][]).map(async([kind,data])=>{
   const json=canonical(data);if(encoder.encode(json).length>8_000_000)throw Error('Public component too large');
   return {kind,json,hash:await digest(json)};
