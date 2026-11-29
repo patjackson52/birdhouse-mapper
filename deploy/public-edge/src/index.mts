@@ -396,7 +396,7 @@ export async function dispatch(
   // complete public document/data cache is being prepared. Publication,
   // private routing and immutable asset safeguards above remain available.
   // Do not fall back to the reduced renderer when original UI mode is chosen.
-  if (env.PUBLIC_DOCUMENT_MODE === "origin") return next(req, env);
+  if (env.PUBLIC_DOCUMENT_MODE === "origin" || env.PUBLIC_DOCUMENT_MODE === "native") return next(req, env);
   if (
     req.method === "GET" &&
     (path === "/" || path === "/map") &&

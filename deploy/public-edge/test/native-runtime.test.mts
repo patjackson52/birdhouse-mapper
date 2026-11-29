@@ -74,6 +74,10 @@ it('publishes original documents/data/assets atomically, survives eviction witho
       expect(live.headers.get('x-public-prepared')).toBe(null); expect(await live.text()).toBe('Live authorized interface');
       expect(live.headers.get('set-cookie')).toContain('private=fixture');
     }
+    for (const headers of [{accept:'*/*'}, {accept:'text/html','sec-fetch-dest':'empty'}, {accept:'text/html',purpose:'prefetch'}]) {
+      const live=await mf.dispatchFetch(origin+'/map',{headers});
+      expect(await live.text()).toBe('Live authorized interface');expect(live.headers.get('x-public-prepared')).toBe(null);
+    }
     const baseline = sourceReads, builds = nativeCalls;
     await mf.purgeCache();
     await mf.unsafeEvictDurableObject('native-fixture', 'PropertyPublication', { name: id, webSockets: 'hibernate' });
