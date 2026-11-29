@@ -3,6 +3,7 @@ import { neon } from '@neondatabase/serverless';
 import { canonical, digest, prepare, revision, type Prepared, type Manifest } from './publication.mts';
 import { uuid, opaque, type Snapshot } from './snapshot.mts';
 import { attachNative, readNativePreparation, nativeView, validateNative } from './native-publication.mts';
+import type { NativePublication } from '../../../src/lib/public-cache/native-contract.ts';
 
 type Pointer={protocol:1;revision:string;property:string;manifest:string;components:Manifest['components'];publishedAt:number|null;readyAt:number;recovered?:boolean};
 type PropertyDiagnostics={incarnation:string;pointer:Pointer|null;bodies:number};
@@ -81,6 +82,15 @@ export class PropertyPublication extends DurableObject<Env>{
  withdraw(rev:string){if(BigInt(rev)<BigInt(this.state().revision))return;this.ctx.storage.transactionSync(()=>{this.ctx.storage.sql.exec('DELETE FROM bodies');this.ctx.storage.sql.exec('DELETE FROM chunks');this.ctx.storage.sql.exec('UPDATE state SET pointer=NULL,snapshot=NULL,revision=? WHERE id=1',revision(rev));});notify(this.ctx,{type:'withdrawn'});}
  body(hash:string){if(!opaque.test(hash))return null;const b=this.ctx.storage.sql.exec<{json:string;kind:string}>('SELECT json,kind FROM bodies WHERE hash=?',hash).toArray()[0];if(!b)return null;if(!b.json)b.json=this.ctx.storage.sql.exec<{json:string}>('SELECT json FROM chunks WHERE hash=? ORDER BY part',hash).toArray().map(c=>c.json).join('');return b;}
  hasMedia(id:string){const view=this.view();return view?(JSON.parse(view.snapshotJson) as Snapshot).media.some(m=>m.id===id):false;}
+ nativePart(kind:'view'|'document'|'media'|'manifest',key:string):{json:string;build:string;revision:string}|null{
+  const pointer=this.current();if(!pointer?.components.native)return null;
+  const body=this.body(pointer.components.native);if(!body||body.kind!=='native')return null;
+  const publication=JSON.parse(body.json) as NativePublication;
+  const value=kind==='view'?publication.view:kind==='manifest'?publication.appManifest:
+   kind==='media'?publication.media.find(ref=>ref.hash===key)??null:publication.documents.find(doc=>doc.route===key)??null;
+  // Do not transfer all HTML and assets over RPC for every image/data read.
+  return {json:JSON.stringify(value),build:publication.build,revision:pointer.revision};
+ }
  diagnostics():PropertyDiagnostics{return {incarnation:this.incarnation,pointer:this.current(),bodies:this.ctx.storage.sql.exec<{count:number}>('SELECT count(*) count FROM bodies').one().count};}
  async fetch(request:Request){const u=new URL(request.url);if(u.pathname!=='/socket'||request.headers.get('upgrade')?.toLowerCase()!=='websocket')return json(null,404);
   return socket(this.ctx,{last:u.searchParams.get('last')??''},{type:'version',pointer:this.current()});}
@@ -239,10 +249,11 @@ export class SiteDirectory extends DurableObject<Env>{
  async eligible(hash:string):Promise<{property:string;binding:Binding;pointer:Pointer}|null>{const pointer=await this.current();return pointer&&[pointer.manifest,...Object.values(pointer.components)].includes(hash)?{property:pointer.property,binding:pointer.binding,pointer}:null;}
  async body(hash:string):Promise<{json:string;kind:string}|null>{const approved=await this.eligible(hash);if(!approved)return null;const body=await this.property(approved.property).body(hash);if(!(await this.eligible(hash)))return null;return body?{json:body.json,kind:body.kind}:null;}
  async media(id:string){const p=await this.current();if(!p)return false;const allowed=await this.property(p.property).hasMedia(id);const after=await this.current();return allowed&&after?.revision===p.revision&&after.binding.epoch===p.binding.epoch;}
- async native():Promise<{json:string;revision:string}|null>{const p=await this.current();if(!p?.components.native)return null;
-  const body=await this.property(p.property).body(p.components.native);if(!body||body.kind!=='native')return null;
+ async nativePart(kind:'view'|'document'|'media'|'manifest',key:string):Promise<{json:string;build:string;revision:string}|null>{const p=await this.current();if(!p?.components.native)return null;
+  if(!['view','document','media','manifest'].includes(kind)||key.length>500)throw Error('Invalid native part');
+  const part=await this.property(p.property).nativePart(kind,key);if(!part)return null;
   const after=await this.current();if(after?.revision!==p.revision||after.binding.epoch!==p.binding.epoch)throw Error('Native binding changed');
-  return {json:body.json,revision:p.revision};}
+  if(part.revision!==p.revision)throw Error('Native revision changed');return part;}
  preparedMedia(id:string):boolean{const row=this.ctx.storage.sql.exec<{media:string}>('SELECT media FROM preparation WHERE id=1').toArray()[0];return row?JSON.parse(row.media).includes(id):false;}
  claimWarm(){const state=this.state();if(state.warm_after>Date.now())return false;this.ctx.storage.sql.exec('UPDATE binding SET warm_after=? WHERE id=1',Date.now()+60000);return true;}
  async diagnostics():Promise<{serverNow:number;incarnation:string;binding:Binding;pending:boolean;jobs:number;property:PropertyDiagnostics|null;recovery:{failures:number;phase:string;attempted_at:number;last_http:number|null;media_failed:number|null};waitingJobs:number;earliestLeaseDeadlineMs:number|null;runtime:string;environmentValid:boolean;failure:{kind:string|null;category:string|null}}>{const binding=this.binding();return {serverNow:Date.now(),incarnation:this.incarnation,binding,pending:!!this.state().blocked,jobs:this.ctx.storage.sql.exec<{n:number}>('SELECT count(*) n FROM jobs').one().n,property:binding.property?await this.property(binding.property).diagnostics():null,recovery:this.ctx.storage.sql.exec<{failures:number;phase:string;attempted_at:number;last_http:number|null;media_failed:number|null}>('SELECT failures,phase,attempted_at,last_http,media_failed FROM recovery WHERE id=1').one(),waitingJobs:this.ctx.storage.sql.exec<{n:number}>('SELECT count(*) n FROM jobs WHERE ready=0').one().n,earliestLeaseDeadlineMs:this.ctx.storage.sql.exec<{deadline:number|null}>('SELECT min(deadline) deadline FROM jobs WHERE ready=0').one().deadline,runtime:'publication-20261128-manual-v2',environmentValid:this.env.CLOUD_RUN_ORIGIN==='https://fairbanks-cache-89400879355.us-east1.run.app'&&typeof this.env.PAGES_ORIGIN_SECRET==='string'&&this.env.PAGES_ORIGIN_SECRET.length>=32,failure:this.ctx.storage.sql.exec<{kind:string|null;category:string|null}>('SELECT kind,category FROM failure WHERE id=1').one()};}

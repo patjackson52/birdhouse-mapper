@@ -57,6 +57,8 @@ export function PublicCacheProvider({ initial, children }: { initial: PublicView
           if (disposed) return;
           if (response.status === 503) { setBlocked(true); setFreshness('pending'); retryRefresh(); return; }
           if ([401, 403, 404, 410].includes(response.status)) {
+            if ('caches' in window) void Promise.all(['fairbanks-public-prepared-v1', 'fairbanks-native-public-media-v1']
+              .map(name => caches.delete(name))).catch(() => {});
             setView(null); setFreshness('withdrawn'); return;
           }
           if (!response.ok || response.headers.has('set-cookie')) throw Error('Public view unavailable');

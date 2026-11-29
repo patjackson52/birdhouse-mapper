@@ -88,5 +88,6 @@ export async function nativeStatic(req: Request, env: Env): Promise<Response | n
 export async function nativeBlob(req: Request, env: Env, ref: NativeArtifact): Promise<Response> {
   const body = req.method === 'HEAD' ? await env.MEDIA.head(blobKey(ref.hash)) : await env.MEDIA.get(blobKey(ref.hash));
   if (!body || body.size !== ref.bytes || body.httpMetadata?.contentType !== ref.type) return reply(503);
-  return reply(200, req.method === 'HEAD' ? null : (body as R2ObjectBody).body, { 'content-type': ref.type, 'content-length': String(ref.bytes), etag: '"' + ref.hash + '"' });
+  return reply(200, req.method === 'HEAD' ? null : (body as R2ObjectBody).body, { 'content-type': ref.type, 'content-length': String(ref.bytes),
+    'x-public-media': 'native', etag: '"' + ref.hash + '"' });
 }

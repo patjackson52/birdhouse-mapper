@@ -1,5 +1,7 @@
 import { offlineShell } from '../lib/offline/workspace-shell';
 import { isExperimentalOrigin } from '../lib/experimental-sites';
+import { nativeStaticPath, artifactTypeForPath } from '../lib/public-cache/native-contract';
+import { preparedDocumentRoute } from '../lib/public-cache/document';
 import { defaultCache } from '@serwist/next/worker';
 import type { PrecacheEntry, SerwistGlobalConfig } from 'serwist';
 import { Serwist, CacheFirst, CacheableResponsePlugin, ExpirationPlugin, NetworkFirst, NetworkOnly, StaleWhileRevalidate } from 'serwist';
@@ -19,8 +21,7 @@ function codeAsset(url: URL) {
   if (url.origin !== experimentalOrigin || url.search) return false;
   return /^\/_edge\/static\/(?:map|intent|offline|live)-[A-Z0-9]{8}\.js$/.test(url.pathname) ||
     /^\/_edge\/static\/(?:site|workspace)-[A-Z0-9]{8}\.css$/.test(url.pathname) ||
-    /^\/_next\/static\/css\/[a-f0-9]{16,64}\.css$/.test(url.pathname) ||
-    /^\/_next\/static\/chunks\/(?:(?:[a-z0-9_@.()~-]|%5[bBdD])+\/)*(?:[a-z0-9_-]+-)?[a-f0-9]{16,64}\.js$/i.test(url.pathname);
+    nativeStaticPath(url.pathname) !== null;
 }
 
 function publicTile(url: URL) {
@@ -45,8 +46,10 @@ function requiresNetwork(url: URL, request?: Request) {
 function cacheableCode(request: Request, response: Response) {
   if (response.status !== 200 || response.redirected || !codeAsset(new URL(request.url))) return false;
   const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
-  const isCode = new URL(request.url).pathname.endsWith('.css') ? type === 'text/css' :
-    type === 'application/javascript' || type === 'text/javascript';
+  const path = new URL(request.url).pathname;
+  const expected = artifactTypeForPath(path);
+  const isCode = path.startsWith('/_next/static/') ? type === expected || expected === 'application/javascript' && type === 'text/javascript' :
+    path.endsWith('.css') ? type === 'text/css' : type === 'application/javascript' || type === 'text/javascript';
   const policy = (response.headers.get('cache-control') ?? '').toLowerCase().split(',').map(value => value.trim());
   const varies = (response.headers.get('vary') ?? '').toLowerCase().split(',').map(v => v.trim());
   const privateCdn = ['cdn-cache-control','cloudflare-cdn-cache-control'].some(
@@ -60,6 +63,14 @@ const shellEndpoint = experimentalOrigin + '/_edge/offline/shell';
 const shellCache = 'experiment-offline-workspace-v1';
 const codeCache = 'experiment-immutable-code';
 const publicCache = 'fairbanks-public-prepared-v1';
+const nativeMediaCache = 'fairbanks-native-public-media-v1';
+function nativeMedia(url: URL) { return updateCache && url.origin === experimentalOrigin && !url.search && /^\/public\/ui\/media\/[a-f0-9]{64}$/.test(url.pathname); }
+function nativePublicLocation(request: Request) {
+  const u = new URL(request.url);
+  // Cache keys created from a URL have no Accept header. This checks the safe
+  // public path only; server provenance is checked separately on the response.
+  return preparedDocumentRoute(new Request(u.href, { headers: { accept: 'text/html' } }), { publishedPaths: [u.pathname] }) !== null;
+}
 function publicLocation(url:URL){
   return ['/', '/map'].includes(url.pathname) && (!url.search || url.pathname==='/map' &&
     Array.from(url.searchParams).length===1 && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(url.searchParams.get('item')??''));
@@ -67,15 +78,19 @@ function publicLocation(url:URL){
 const updateCache = experimentalOrigin === 'https://fairbanks-eagle-update-cache.patjackson52.workers.dev';
 function publicDocument(request: Request, response: Response) {
   const u=new URL(request.url);
-  return updateCache && request.method==='GET' && publicLocation(u) && u.origin===experimentalOrigin && response.status===200 && !response.redirected &&
-    response.headers.get('x-public-prepared')==='1' && /^[1-9][0-9]{0,17}$/.test(response.headers.get('x-public-revision')??'') &&
+  const native = response.headers.get('x-public-prepared') === 'native';
+  return updateCache && request.method==='GET' && (native ? nativePublicLocation(request) : publicLocation(u)) && u.origin===experimentalOrigin && response.status===200 && !response.redirected &&
+    (native || response.headers.get('x-public-prepared')==='1') && /^[1-9][0-9]{0,17}$/.test(response.headers.get('x-public-revision')??'') &&
     response.headers.get('content-type')?.startsWith('text/html') && !response.headers.has('set-cookie');
 }
 async function savedPublic(request: Request) {
   const u=new URL(request.url);
-  if(!updateCache || request.method!=='GET' || request.mode!=='navigate' || u.origin!==experimentalOrigin || !publicLocation(u))return;
+  if(!updateCache || request.method!=='GET' || request.mode!=='navigate' || u.origin!==experimentalOrigin || !(publicLocation(u) || nativePublicLocation(request)))return;
   const response=await (await caches.open(publicCache)).match(u.origin+u.pathname);
   if(response && publicDocument(request,response)) {
+    // Native HTML contains only a public initial view. Its existing provider
+    // labels navigator.offline after hydration; never rewrite Flight/React HTML.
+    if (response.headers.get('x-public-prepared') === 'native') return response;
     const html=(await response.text()).replace('<html lang="en">','<html lang="en" data-public-state="stale">')
       .replace('<div id="public-status" role="status"></div>','<div id="public-status" role="status" data-state="stale">Offline — showing last-known public data. Reconnect to check for updates.</div>');
     return new Response(html,{status:200,headers:response.headers});
@@ -178,6 +193,10 @@ if (experiment) {
             const response=await cache.match(request);
             if(response && publicDocument(request,response))continue;
           }
+          if (name === nativeMediaCache && nativeMedia(url)) {
+            const response = await cache.match(request);
+            if (response?.status === 200 && response.headers.get('x-public-media') === 'native') continue;
+          }
           if (name === shellCache && request.url === shellEndpoint) {
             const meta = await cache.match(request);
             if (storedAssets(meta)) continue;
@@ -208,20 +227,47 @@ const serwist = new Serwist({
     // A remembered public version never substitutes for this online authority.
     // Keep this ahead of every precache/runtime/offline document fallback.
     { matcher: ({url}) => experiment && url.origin === experimentalOrigin &&
-      /^\/public\/(?:map|site)\/current\.json$/.test(url.pathname),
+      /^\/public\/(?:map|site|ui)\/current\.json$/.test(url.pathname),
       handler: new NetworkOnly({fetchOptions: {cache: 'no-store', credentials: 'omit', redirect: 'error'}}) },
     // A body hash names immutable, explicitly public bytes. Browser HTTP
     // caching is safe here; only the separate pointer establishes authority.
     { matcher: ({url}) => updateCache && url.origin===experimentalOrigin &&
       /^\/public\/map\/body\/[a-f0-9]{64}\.json$/.test(url.pathname),
       handler: new NetworkOnly({fetchOptions:{credentials:'omit',redirect:'error'}}) },
+    // Public bytes are saved only after an eligible server response. A real
+    // denial never falls back to Cache Storage; only a transport error may use
+    // last-known bytes offline. Private files never match this namespace.
+    { matcher: ({url}) => nativeMedia(url), handler: new NetworkOnly({
+      fetchOptions: { cache: 'no-store', credentials: 'omit', redirect: 'error' }, plugins: [{
+        handlerDidError: async ({request}) => (await caches.open(nativeMediaCache)).match(request),
+        fetchDidSucceed: async ({request, response}) => {
+          const cache = await caches.open(nativeMediaCache);
+          if ([401,403,404,410].includes(response.status)) { await cache.delete(request); return response; }
+          if (response?.status !== 200 || response.redirected || response.headers.get('x-public-media') !== 'native' ||
+              !/^image\/(?:png|jpeg|webp|avif|gif)$/.test(response.headers.get('content-type') ?? '') || response.headers.has('set-cookie')) return response;
+          const bytes = await response.clone().arrayBuffer();
+          if (bytes.byteLength > 10_485_760) return response;
+          const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), n => n.toString(16).padStart(2,'0')).join('');
+          if (new URL(request.url).pathname !== '/public/ui/media/' + hash) return response;
+          await cache.put(request, response.clone());
+          return response;
+        },
+      }],
+    }) },
     // Serwist Cache Storage can retain a response even when its HTTP policy is
     // no-store. These reads have to pass the current edge fence/auth checks.
     { matcher: ({ url, request }) => requiresNetwork(url, request), handler: new NetworkOnly({ fetchOptions: { cache: 'no-store' }, plugins: experiment ? [{
       handlerDidError: async ({request}) => (await savedPublic(request)) ?? (await savedWorkspace(request)),
-      handlerDidRespond: async ({request, response}) => {
+      // Navigation preloads bypass fetchDidSucceed. Clone before respondWith
+      // consumes the body, including when the response came from preload.
+      handlerWillRespond: async ({request, response}) => {
+        if (updateCache && response && [401,403,404,410].includes(response.status) && nativePublicLocation(request))
+          await (await caches.open(publicCache)).delete(new URL(request.url).origin+new URL(request.url).pathname);
         if(response && publicDocument(request,response))
           await (await caches.open(publicCache)).put(new URL(request.url).origin+new URL(request.url).pathname,response.clone());
+        return response;
+      },
+      handlerDidRespond: async ({request, response}) => {
         // A successful private grant fetch is a real connected full-app visit.
         if (response?.status === 200 && request.url === experimentalOrigin + '/api/offline-capability')
           await refreshWorkspace();

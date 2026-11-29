@@ -55,11 +55,12 @@ export function applyPublicPolicy(view: PublicView, access: Pick<Scope, 'canView
   if (!visible.has('maintenance')) view.maintenance = {};
 }
 
-export async function prepareNativePublication(): Promise<NativePreparation<PublicView>> {
+export async function prepareNativePublication(onStage: (stage: string) => void = () => {}): Promise<NativePreparation<PublicView>> {
   if (process.env.FAIRBANKS_ORIGINAL_UI_CACHE !== 'true' ||
       process.env.FAIRBANKS_STAGING_HOST !== 'fairbanks-eagle-update-cache.patjackson52.workers.dev' ||
       process.env.NEXT_PUBLIC_SUPABASE_URL !== 'https://fairbanks-compat-cache-89400879355.us-east1.run.app') throw Error('Isolated native publisher required');
   const started = performance.now(), timings: Record<string, number> = {};
+  onStage('scope');
   const sql = neon(process.env.PUBLIC_EDGE_ENCODER_DATABASE_URL!, { fetchOptions: { cache: 'no-store', signal: AbortSignal.timeout(15_000) } });
   const witness = async () => scope((await sql`SELECT edge.original_public_scope() data`)[0]?.data);
   const before = await witness();
@@ -67,6 +68,7 @@ export async function prepareNativePublication(): Promise<NativePreparation<Publ
   const api = process.env.NEXT_PUBLIC_SUPABASE_URL!, anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
   const build = (await readFile('.next/BUILD_ID', 'utf8')).trim();
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(build)) throw Error('Invalid browser build');
+  onStage('public-data');
   const [config, raw] = await Promise.all([readConfigForPublicCapture(ids), new AnonymousPublicReader(api, anon).capture(ids)]);
   const related = await readRelatedPublicData(api, anon, ids, raw);
   const view: PublicView = { protocol: 1, revision: before.revision, build, capturedAt: new Date().toISOString(),
@@ -79,12 +81,14 @@ export async function prepareNativePublication(): Promise<NativePreparation<Publ
   if (geometry.length) view.geometry.body = '/public/map/body/' + await publicDigest(canonicalPublic(geometry)) + '.json';
   timings.captureMs = Math.round(performance.now() - started);
   const writer = new NativeArtifactWriter(process.env.PUBLIC_EDGE_FENCE_SECRET!);
+  onStage('artifacts');
   const assetsStart = performance.now();
   const [assets, media] = await Promise.all([prepareBuildAssets(build, writer),
     prepareNativeMedia(view, api, async (bucket, path, photo) =>
       (await sql`SELECT edge.original_public_media(${bucket},${path},${photo}::uuid) media`)[0]?.media ?? null, writer)]);
   timings.artifactsMs = Math.round(performance.now() - assetsStart);
   assertPublicView(view, { property: before.propertyId, build });
+  onStage('render');
   const paths = originalDocumentRoutes(view.config).filter(path => before.canViewMap || !['/map', '/list'].includes(path));
   const renderStart = performance.now();
   const documents = await withPublicRenderContext({ revision: view.revision, build, config: view.config, view }, async token => {
@@ -100,6 +104,7 @@ export async function prepareNativePublication(): Promise<NativePreparation<Publ
     return result;
   });
   timings.renderMs = Math.round(performance.now() - renderStart);
+  onStage('final-witness');
   const after = await witness();
   if (canonicalPublic(before) !== canonicalPublic(after)) throw Error('Public source changed during preparation');
   timings.totalMs = Math.round(performance.now() - started);

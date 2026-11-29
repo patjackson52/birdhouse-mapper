@@ -3,12 +3,14 @@
 import { useState, useRef, useEffect } from 'react';
 import type { Photo } from '@/lib/types';
 import { getPhotoUrl } from '@/lib/photos';
+import { usePublicCache } from '@/lib/public-cache/client';
 
 interface PhotoViewerProps {
   photos: Photo[];
 }
 
 export default function PhotoViewer({ photos }: PhotoViewerProps) {
+  const prepared = usePublicCache();
   const sorted = [...photos].sort((a, b) => {
     if (a.is_primary !== b.is_primary) return a.is_primary ? -1 : 1;
     return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
@@ -25,7 +27,7 @@ export default function PhotoViewer({ photos }: PhotoViewerProps) {
   const currentIndex = Math.min(requestedIndex, Math.max(0, sorted.length - 1));
   const current = sorted[currentIndex];
   const imageUrl = current ? getPhotoUrl(current.storage_path) : '';
-  useEffect(() => setImgError(false), [current?.id, imageUrl]);
+  useEffect(() => setImgError(false), [current?.id, imageUrl, prepared.view?.revision]);
   if (!current) return null;
   const hasMultiple = sorted.length > 1;
 

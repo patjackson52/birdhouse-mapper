@@ -19,6 +19,38 @@ Raw diagnostics/anonymous rendered documents are encrypted under
 
 ## Implementation checkpoint: original components and live writer coverage
 
+Hosted checkpoint: Worker `47638502-9cb7-419c-b19a-8db730271a3d`
+has native artifact administration while serving original origin HTML
+(`PUBLIC_DOCUMENT_MODE=origin`, `NATIVE_PUBLICATION_ENABLED=false`). Web revision
+`fairbanks-cache-00002-vnx`, source `c52720f`, enables the protected publisher and
+attested render path; ordinary visitors retain the original live interface.
+Min0/max2, other runtime settings and secrets are preserved. The first real
+publisher POST returned404 before capture: the empty POST arrived as a stream
+and the endpoint rejected `body !== null`. Configuration/credential identity
+checks passed. Source now consumes an empty frame and still rejects nonempty,
+stateful or unauthorized requests; its regression passes. A new image is
+required. No hosted native generation time or prepared serving is accepted yet.
+
+Native offline source saves only server-attested public HTML and validated
+hashed rasters. Current-version reads stay NetworkOnly; explicit online denials
+never substitute saved images, and public withdrawal clears both public cache
+namespaces. The real React public provider/Serwist browser fixture reopens the
+public page AND image with the TLS transport disconnected, labels it offline,
+rejects a seeded stale current response, reconnects and denies/forgets withdrawn
+images/views. This is not original Next/map hosted acceptance. The existing
+account-bound browser fixture also passes its queue/actor/expiry/logout/denial
+cases. The new test caught HTML cloning too late in `handlerDidRespond` and the
+navigation-preload bypass of `fetchDidSucceed`; document copying now uses
+`handlerWillRespond`. Primary references:
+[plugin lifecycle](https://serwist.pages.dev/docs/serwist/runtime-caching/plugins),
+[navigation preload](https://serwist.pages.dev/docs/serwist/guide/navigation-preloading).
+Native durable reads transfer only the requested document/view/manifest/image
+reference, retaining one generation's authority. Native runtime tests also prove
+stateful/RSC/action reads and response cookies retain the live original route.
+Validation after these corrections:1637 tests in237 files pass; application and
+edge TypeScript pass; both offline browser fixtures pass. A new production image
+build/deploy and real protected preparation are the next acceptance steps.
+
 The native publisher and R2 artifact transport are now implemented in source.
 `POST /api/public-cache` is separately credential-gated, B-only, accepts no
 business input and uses the restricted encoder witness plus actual anonymous
@@ -49,8 +81,8 @@ freshness/asleep-provider acceptance.
 The original map/list/detail, Puck pages/chrome, knowledge and maintenance
 components now have a prepared-public-data path in source. It preserves their
 components and styling; ordinary/private rendering retains the original account
-provider. This frontend code is NOT deployed and its publisher flag remains
-disabled in the last accepted live revision. Native handlers/publisher/assets are
+provider. These adapters are deployed behind the attested publisher path;
+ordinary visitors remain origin-backed. Native handlers/publisher/assets are
 now in source as described above; no deployed prepared-Next generation has been
 accepted. Do not switch the Worker to native serving before hosted verification.
 

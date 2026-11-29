@@ -65,7 +65,7 @@ async function install(origin = host) {
   });
   await import("../sw");
   const config = state.config!;
-  const rule = config.runtimeCaching[2];
+  const rule = config.runtimeCaching[3];
   return {
     config,
     rule,
@@ -89,7 +89,7 @@ describe("public edge service worker", () => {
       const pointer = config.runtimeCaching[0];
       expect(pointer.handler.constructor.name).toBe("NetworkOnly");
       expect(pointer.handler).toMatchObject({options:{fetchOptions:{cache:"no-store", credentials:"omit", redirect:"error"}}});
-      for (const path of ["/public/map/current.json", "/public/site/current.json?previous=1"]) {
+      for (const path of ["/public/map/current.json", "/public/ui/current.json", "/public/site/current.json?previous=1"]) {
         const url = new URL(path, origin);
         expect(pointer.matcher({url, sameOrigin:true, request:new Request(url)})).toBe(true);
       }
@@ -114,7 +114,6 @@ describe("public edge service worker", () => {
       "/api/auth/callback",
       "/_edge/asset/file",
       "/_edge/static/secret.jpg",
-      "/_next/static/chunks/app/page.js",
       chunk + "?key=x",
       "https://api.invalid/storage/v1/object/public/img",
       "https://cdn.invalid/a.png",
@@ -133,6 +132,8 @@ describe("public edge service worker", () => {
       "/_edge/static/workspace-ABCD2345.css",
       "/_edge/static/site-ABCD2345.css",
       "/_next/static/css/aabbccdd11223344.css",
+      "/_next/static/chunks/app/page.js",
+      "/_next/static/media/font-fixture.woff2",
       tile,
       "https://tile.openstreetmap.org/16/1/2.png",
       "https://b.basemaps.cartocdn.com/dark_all/16/1/2@2x.png",

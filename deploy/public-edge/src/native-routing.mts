@@ -1,7 +1,6 @@
 import { preparedDocumentRoute } from '../../../src/lib/public-cache/document.ts';
-import { nativeView } from './native-publication.mts';
 import { nativeBlob } from './native-artifacts.mts';
-import type { NativePublication } from '../../../src/lib/public-cache/native-contract.ts';
+import type { NativeArtifact, NativeDocument } from '../../../src/lib/public-cache/native-contract.ts';
 
 const noStore = { 'cache-control': 'private, no-store', 'cdn-cache-control': 'no-store',
   'cloudflare-cdn-cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
@@ -21,26 +20,27 @@ export async function nativeRouting(req: Request, env: Env): Promise<Response | 
   if (legacyDocument && url.search && url.search !== '?map=1') return reply(404);
   const directory = env.DIRECTORY.get(env.DIRECTORY.idFromName(env.PUBLIC_HOST));
   let current;
-  try { current = await directory.native(); } catch {
+  const key = media ? media[1] : legacyDocument ? (url.search ? '/map' : '/') : route ?? '';
+  try { current = await directory.nativePart(data ? 'view' : appManifest ? 'manifest' : media ? 'media' : 'document', key); } catch {
     if (route || legacyDocument) return reply(503, req.method === 'HEAD' ? null :
       '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><p role="status">An update is being published…</p></body></html>',
       { 'content-type': 'text/html; charset=utf-8', 'retry-after': '1', refresh: '2' });
     return reply(503);
   }
   if (!current) return reply(404);
-  const publication = JSON.parse(current.json) as NativePublication, revision = current.revision;
-  const witness = { 'x-public-revision': revision, 'x-public-build': publication.build };
-  if (data) return reply(200, req.method === 'HEAD' ? null : JSON.stringify(nativeView(publication)), { ...witness, 'content-type': 'application/json' });
-  if (appManifest) return reply(200, req.method === 'HEAD' ? null : JSON.stringify(publication.appManifest), { ...witness, 'content-type': 'application/manifest+json' });
+  const revision = current.revision;
+  const witness = { 'x-public-revision': revision, 'x-public-build': current.build };
+  if (data) return reply(200, req.method === 'HEAD' ? null : current.json, { ...witness, 'content-type': 'application/json' });
+  if (appManifest) return reply(200, req.method === 'HEAD' ? null : current.json, { ...witness, 'content-type': 'application/manifest+json' });
   if (media) {
-    const ref = publication.media.find(ref => ref.hash === media[1]);
+    const ref = JSON.parse(current.json) as NativeArtifact | null;
     if (!ref) return reply(410);
     const response = await nativeBlob(req, env, ref);
     const after = await directory.current();
     if (after?.revision !== revision) { await response.body?.cancel(); return reply(503); }
     return response;
   }
-  const document = publication.documents.find(doc => doc.route === (legacyDocument ? (url.search ? '/map' : '/') : route));
-  if (!document) return legacyDocument ? reply(404) : null;
+  const document = JSON.parse(current.json) as NativeDocument | null;
+  if (!document) return legacyDocument || ['/','/map','/list','/about'].includes(route ?? '') ? reply(404) : null;
   return reply(200, req.method === 'HEAD' ? null : document.html, { ...witness, 'x-public-prepared': 'native', 'content-type': 'text/html; charset=utf-8' });
 }

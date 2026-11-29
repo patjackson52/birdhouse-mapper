@@ -2,9 +2,9 @@
 
 ## Status
 
-Proposed; original-component data adapters and writer coverage are implemented,
-but original-page publication/durable native assets and hosted cache acceptance
-remain incomplete. B currently serves the original live Next interface. No
+Proposed; original-component adapters, writer coverage, native document/asset
+publication and offline transport are implemented in source. Hosted native
+generation/cache acceptance remains incomplete. B serves the original live Next interface. No
 production cutover. Replaces the reduced public renderer as the intended cache.
 
 ## Context

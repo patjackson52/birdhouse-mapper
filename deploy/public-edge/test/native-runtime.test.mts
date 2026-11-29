@@ -35,6 +35,7 @@ it('publishes original documents/data/assets atomically, survives eviction witho
     serviceBindings: { ASSETS: async () => new Response(null, { status: 404 }) },
     outboundService: async (req: Request) => {
       if (req.url === 'https://web-fixture.run.app/api/public-cache') { nativeCalls++; return Response.json(await preparation()); }
+      if (new URL(req.url).origin === 'https://web-fixture.run.app') return new Response('Live authorized interface', { headers: { 'set-cookie': 'private=fixture; Secure; HttpOnly' } });
       if (!new URL(req.url).hostname.endsWith('.neon.tech')) throw Error('Unexpected source request');
       const query = (await req.json() as { query: string }).query;
       if (query.includes('register_intent') || query.includes('close_intents')) return pg('ok', 16, 't');
@@ -59,6 +60,11 @@ it('publishes original documents/data/assets atomically, survives eviction witho
     const response = await mf.dispatchFetch(origin + '/map', { headers: { accept: 'text/html' } });
     expect(response.status).toBe(200); expect(response.headers.get('x-public-prepared')).toBe('native');
     expect(await response.text()).toContain('Original UI 1'); expect(response.headers.has('set-cookie')).toBe(false);
+    for (const headers of [{cookie:'private=fixture'}, {authorization:'Bearer fixture'}, {rsc:'1'}, {'next-action':'fixture'}]) {
+      const live = await mf.dispatchFetch(origin+'/map', {headers:{accept:'text/html',...headers}});
+      expect(live.headers.get('x-public-prepared')).toBe(null); expect(await live.text()).toBe('Live authorized interface');
+      expect(live.headers.get('set-cookie')).toContain('private=fixture');
+    }
     const baseline = sourceReads, builds = nativeCalls;
     await mf.purgeCache();
     await mf.unsafeEvictDurableObject('native-fixture', 'PropertyPublication', { name: id, webSockets: 'hibernate' });
