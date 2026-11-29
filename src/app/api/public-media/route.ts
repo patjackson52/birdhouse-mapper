@@ -33,8 +33,10 @@ export async function POST(request: Request) {
   }
   const origin = 'https://' + process.env.FAIRBANKS_STAGING_HOST;
   const api = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  if (!/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(origin) ||
-      !/^https:\/\/fairbanks-compat-(?:perf|cache)-[a-z0-9.-]+\.run\.app$/.test(api)) {
+  const production = origin === 'https://www.fairbankseagle.org' &&
+    api === 'https://fairbanks-compat-production-89400879355.us-east1.run.app';
+  if (!production && (!/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(origin) ||
+      !/^https:\/\/fairbanks-compat-(?:perf|cache)-[a-z0-9.-]+\.run\.app$/.test(api))) {
     return new Response(null,{status:503,headers});
   }
   const counts = { stored:0, skipped:0, failed:0 };

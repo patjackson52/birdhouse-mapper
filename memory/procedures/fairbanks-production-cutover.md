@@ -7,8 +7,10 @@ serving. The user explicitly authorized production publishing, website DNS
 cutover, and Vercel paid-plan removal if the account-wide audit permits it.
 See [ADR0017](../../docs/adr/0017-fairbanks-production-cloudflare-cutover.md).
 
-Production preparation uses branch `release/fairbanks-live-20261129` in a separate
-checkout. The historical B deployment remains available at
+Production target support is merged through PR341 at
+`48bb7acd5d030dcbdce834d05625729a27dfbd2a`; CI, E2E, migration dry run and
+package checks passed. Production preparation uses branch
+`release/fairbanks-live-20261129` in a separate checkout. The historical B deployment remains available at
 https://fairbanks-eagle-update-cache.patjackson52.workers.dev .
 Production DNS and billing have not yet changed.
 
@@ -34,12 +36,55 @@ is `deploy/public-edge/wrangler.production.jsonc`; it intentionally contains no
 custom-domain attachment yet. Its build sets the matching SW capability.
 Preserve the B config when deploying production.
 
+The production Worker was initially deployed at version
+`13dd612a-651e-4884-939a-483dd3195ebc` without custom domains. Subsequent
+prepared Worker versions and source revisions are retained in the encrypted
+production deployment summary; domains remain unattached. Its strict www host
+binding denies workers.dev requests before binding access. Production binding
+code generation and the production Worker dry-run passed. The private API is
+ready at revision `fairbanks-compat-production-00001-rxr`, with gateway digest
+`sha256:6168036f6d66977b3ea12bc1a0869c9cfe34acfe7fc6de27d77ad015f813ca64`
+from committed source `fff0f632`. It uses min0/max2. Unauthenticated Cloud Run
+requests return403; identity-authorized Auth health/settings and anonymous REST
+reads return200, including7 markers. Google/email login and signup are disabled
+in this private bootstrap revision. Do not grant public invocation in this state.
+The source contains1 organization,3 accounts and no other active custom domain.
+
+All73 archived objects are restored in7 Storage buckets with source metadata and
+policies verified. Anonymous public downloads and server-authorized private
+reads matched the archived SHA-256 hashes. Both public-path and authenticated-path
+anonymous requests for a private object were denied. A short-lived signed private
+download also matched the source hash. The production import owner's password
+was rotated separately after restore; staging branches were preserved. Embedded
+public Storage URLs were remapped to the production API and the final audit
+reported no remaining matches.
+
+The base publication/offline grants and all four update/native/media/vault SQL
+steps installed and their privilege checks passed on the dedicated branch.
+The offline SQL guard, SW native document/media routing, account publication
+watcher, and media publisher include the exact approved production target.
+Production and B offline reopening/withdrawal behavior pass the same isolated
+HTTPS Chromium fixture. Actual-domain browser checks are still pending.
+Application TypeScript and1,675 tests pass; edge TypeScript and23 routing checks
+pass. No caching protocol or interface redesign is included in these host changes.
+
 Pending external access/settings: Vercel dashboard/CLI authentication and
 account-wide billing audit; Cloudflare dashboard authentication or a DNS-scoped
-credential; approval to save the prepared production Google OAuth origin/callback;
+credential; approval to create the prepared separate production Google OAuth client;
 and working production SMTP credentials. Supabase's default hosted mailer cannot
 be reused as arbitrary SMTP, and staging's captured inbox must not be used for
 real signup/recovery. The available Infisical Resend key was rejected.
+The source configuration's exported Google credential also returned Google's
+`invalid_client` preflight response. It must not be reused: its prepared production
+Secret Manager version1 is disabled. The original Google client was not modified.
+A separate "Fairbanks Eagle Cloudflare Production" Web client is prepared in the
+existing `fairbanks-eagle` Google project, with exact www origin and production
+API callback, pending the required browser action-time confirmation. Its generated
+secret must go directly to the encrypted volume and Secret Manager. The earlier
+request to save additions to the original client is superseded. Basic Google
+sign-in requests only email/profile/OpenID scopes; [Google's documented basic
+identity exception](https://support.google.com/cloud/answer/15549945?hl=en) permits such sign-ins without a test-user allowlist. Broader
+Google API scopes require their own readiness checks.
 
 ## Interface gate before production
 

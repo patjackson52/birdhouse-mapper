@@ -1,8 +1,10 @@
+import { nativeBrowserHost } from '../public-cache/site';
+
 /** Notification-only bridge. It never supplies public data to private Dexie.
  * The caller revalidates through its existing account-bound RLS client. */
 export type PublicationNotice={revision:string;components:Record<string,string>;withdrawn:boolean};
 export function watchPublicProperty(propertyId:string,onChange:(notice:PublicationNotice)=>void){
- if(typeof window==='undefined'||location.origin!=='https://fairbanks-eagle-update-cache.patjackson52.workers.dev')return ()=>{};
+ if(typeof window==='undefined'||location.origin!=='https://'+nativeBrowserHost())return ()=>{};
  let stopped=false,socket:WebSocket|undefined,timer:ReturnType<typeof setTimeout>|undefined;
  let seen:string|null=null,matched=false,checking=false,again=false;
  async function check(){

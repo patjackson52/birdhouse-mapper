@@ -1,10 +1,12 @@
+import { productionNativeCacheBuild } from '../experimental-sites';
+
 /** Native publication has two explicit destinations. The production browser
  * capability is embedded only in the Cloudflare production build. */
 export const cacheExperimentHost = 'fairbanks-eagle-update-cache.patjackson52.workers.dev';
 export const productionCacheHost = 'www.fairbankseagle.org';
 
 export function nativeBrowserHost() {
-  return typeof process !== 'undefined' && process.env.NEXT_PUBLIC_FAIRBANKS_NATIVE_CACHE === 'true' ? productionCacheHost : cacheExperimentHost;
+  return productionNativeCacheBuild() ? productionCacheHost : cacheExperimentHost;
 }
 
 export function isNativeServerHost(host: string | undefined): host is string {

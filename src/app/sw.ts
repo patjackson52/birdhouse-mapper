@@ -1,5 +1,6 @@
 import { offlineShell } from '../lib/offline/workspace-shell';
 import { isExperimentalOrigin } from '../lib/experimental-sites';
+import { nativeBrowserHost } from '../lib/public-cache/site';
 import { nativeStaticPath, artifactTypeForPath } from '../lib/public-cache/native-contract';
 import { preparedDocumentRoute } from '../lib/public-cache/document';
 import { saveNativeDocument, savedNativeDocument, denyNativeDocument, saveNativeRaster, savedNativeRaster,
@@ -77,7 +78,7 @@ function publicLocation(url:URL){
   return ['/', '/map'].includes(url.pathname) && (!url.search || url.pathname==='/map' &&
     Array.from(url.searchParams).length===1 && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(url.searchParams.get('item')??''));
 }
-const updateCache = experimentalOrigin === 'https://fairbanks-eagle-update-cache.patjackson52.workers.dev';
+const updateCache = experimentalOrigin === 'https://' + nativeBrowserHost();
 function publicDocument(request: Request, response: Response) {
   const u=new URL(request.url);
   const native = response.headers.get('x-public-prepared') === 'native';
