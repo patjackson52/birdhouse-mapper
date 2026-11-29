@@ -34,7 +34,8 @@ export async function POST(request: Request) {
       'Media changed during capture':'media-changed', 'Invalid public raster':'media-format', 'Artifact source lookup failed':'media-source',
       'Public source changed during preparation':'source-changed', 'Unattested public render':'render-attestation',
       'Public render ticket expired or unused':'render-ticket', 'Stateful publisher render rejected':'render-cookie' };
+    const renderStatus = error instanceof Error && /^Native render status [1-5][0-9]{2}$/.test(error.message) ? 'render-http-' + error.message.slice(-3) : null;
     return new Response(null, { status: 503, headers: { ...headers, 'x-native-stage': stage,
-      'x-native-reason': error instanceof Error ? reasons[error.message] ?? 'unavailable' : 'unavailable' } });
+      'x-native-reason': renderStatus ?? (error instanceof Error ? reasons[error.message] ?? 'unavailable' : 'unavailable') } });
   }
 }

@@ -19,11 +19,12 @@ Raw diagnostics/anonymous rendered documents are encrypted under
 
 ## Implementation checkpoint: original components and live writer coverage
 
-Latest publisher checkpoint supersedes the image below: web revision
-`fairbanks-cache-00003-5sw` is deployed from `bcdd787`, Worker
-`d13d742b-34fd-4990-81af-f9ad5e21134c` retains origin mode and native publication
-OFF. The corrected empty-frame gate worked. Hosted preparation captured public
-data, then returned503 at the artifacts stage after16,497ms. Separate actual
+Latest publisher checkpoint supersedes the images below: web revision
+`fairbanks-cache-00004-jst` is deployed from `1904457`, Worker
+`9f8cc322-d38b-4513-b69a-b0339dc41a9b` retains origin mode and native publication
+OFF. The deadline correction passed public data and artifact preparation; the
+hosted run reached rendering and returned503 after33,992ms (no accepted generation
+time). Separate actual
 artifact tests passed:35 media objects/17 photos, and all250 browser assets from
 that exact Linux image. The configuration has15 public object references,
 14 eligible; the sole missing optional apple-touch-icon variant uses the shipped
@@ -39,8 +40,15 @@ lifetime defect and a plausible explanation of the hosted artifact failure,
 not yet sole-cause proof from a corrected hosted generation. Asset and media
 tasks are joined before failure returns; static alias registration uses at most
 six concurrent R2 operations. Valid AVIF is recognized through Sharp's heif/av1
-metadata while retaining its bytes.1639 tests in238 files and both TypeScript
-checks pass. Build/deploy these corrections, then run protected preparation.
+metadata while retaining its bytes. These deadline/media/registration changes
+are deployed. The next rendering defect is reproduced in both Node24 locally
+and the exact Node22 base image: `fetch` ignores the supplied Host header.
+Tenant middleware therefore rejects the loopback render. Source now uses the
+Node HTTP client with a real loopback regression preserving Host, forwarding
+headers, streaming bytes and distinct cookies. Rejected document bodies are
+cancelled; concurrent renders are joined before retiring their ticket.
+1640 tests in239 files and both TypeScript checks pass. Build/deploy the loopback
+correction, then run protected preparation.
 Native serving remains unaccepted; no full-generation timing, hosted parity,
 backend-asleep proof, production merge or DNS change is claimed. Sanitized
 checkpoint evidence is in `fairbanks-native-publisher-evidence.json`.

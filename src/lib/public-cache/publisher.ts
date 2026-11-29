@@ -13,6 +13,7 @@ import { originalDocumentRoutes } from './document';
 import { withPublicRenderContext } from './render-context';
 import { capturePreparedRender } from './prepared-render';
 import { createAppManifest } from '@/lib/config/app-manifest';
+import { fetchLoopbackRender } from './loopback-render';
 
 type Scope = { revision: string; openIntents: number; orgId: string; propertyId: string; eligible: boolean;
   canViewDetails: boolean; canViewMap: boolean; visibleFieldKeys: string[] | null };
@@ -98,12 +99,16 @@ export async function prepareNativePublication(onStage: (stage: string) => void 
     const result = [];
     const port = Number(process.env.PORT);
     if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('Invalid loopback application port');
-    for (let offset = 0; offset < paths.length; offset += 2) result.push(...await Promise.all(paths.slice(offset, offset + 2).map(async route => {
-      const response = await fetch('http://127.0.0.1:' + port + route, { redirect: 'error', cache: 'no-store', credentials: 'omit',
-        headers: { accept: 'text/html', host: process.env.FAIRBANKS_STAGING_HOST!, 'x-forwarded-host': process.env.FAIRBANKS_STAGING_HOST!,
-          'x-forwarded-proto': 'https', 'x-fieldmapper-public-render': token }, signal: AbortSignal.timeout(45_000) });
+    for (let offset = 0; offset < paths.length; offset += 2) {
+      const batch = await Promise.allSettled(paths.slice(offset, offset + 2).map(async route => {
+      const response = await fetchLoopbackRender(port, route, token);
+      if (response.status !== 200) { await response.body?.cancel(); throw Error('Native render status ' + response.status); }
       return capturePreparedRender(response, token, route, paths);
-    })));
+      }));
+      const failed = batch.find(entry => entry.status === 'rejected');
+      if (failed?.status === 'rejected') throw failed.reason;
+      result.push(...batch.flatMap(entry => entry.status === 'fulfilled' ? [entry.value] : []));
+    }
     return result;
   });
   timings.renderMs = Math.round(performance.now() - renderStart);

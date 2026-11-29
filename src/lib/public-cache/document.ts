@@ -61,11 +61,13 @@ export async function captureOriginalDocument(
   if (response.status !== 200 || response.redirected ||
       !/^text\/html(?:;|$)/i.test(response.headers.get('content-type') ?? '') ||
       response.headers.has('set-cookie') || response.headers.has('location')) {
+    await response.body?.cancel();
     throw Error('Render is not a complete anonymous document');
   }
   const advertised = response.headers.get('content-length');
   const limit = 2_000_000;
   if (advertised !== null && (!/^\d+$/.test(advertised) || Number(advertised) > limit)) {
+    await response.body?.cancel();
     throw Error('Document exceeds bound');
   }
   const reader = response.body?.getReader();

@@ -1,16 +1,17 @@
 {
   "checkpoint": "native-publisher-still-unaccepted",
   "publicHost": "https://fairbanks-eagle-update-cache.patjackson52.workers.dev",
-  "liveWebRevision": "fairbanks-cache-00003-5sw",
-  "liveWebSource": "bcdd787cbee112e8432999416d692f136356e485",
-  "liveWorkerVersion": "d13d742b-34fd-4990-81af-f9ad5e21134c",
+  "liveWebRevision": "fairbanks-cache-00004-jst",
+  "liveWebSource": "1904457dc961927c2903ff312545d9818bac9f65",
+  "liveWorkerVersion": "9f8cc322-d38b-4513-b69a-b0339dc41a9b",
   "publicDocumentMode": "origin",
   "nativePublicationEnabled": false,
   "latestHostedPreparation": {
     "accepted": false,
     "httpStatus": 503,
-    "failedStage": "artifacts",
-    "requestMs": 16497,
+    "failedStage": "render",
+    "requestMs": 33992,
+    "publicDataAndArtifactStagesCompleted": true,
     "providerWarmthControlled": false,
     "generationTimeMeasured": false
   },
@@ -29,16 +30,23 @@
     "restrictedEncoderExercised": true,
     "businessDataMutations": 0
   },
-  "sourceCorrectionsAwaitingHostedBuild": {
+  "deployedCorrections": {
     "freshDeadlinePerSqlQuery": true,
     "finalDurableWitnessGetsFreshDeadline": true,
     "artifactTasksJoinedOnFailure": true,
     "maximumConcurrentStaticRegistrations": 6,
     "avifHeifAv1AcceptedWithoutReencoding": true
   },
+  "sourceCorrectionsAwaitingHostedBuild": {
+    "loopbackHttpPreservesPublicHost": true,
+    "ignoredFetchHostReproducedOnExactNode22Base": true,
+    "realHttpRegressionPassed": true,
+    "rejectedDocumentStreamsCancelled": true,
+    "renderTasksJoinedBeforeTicketRetirement": true
+  },
   "validation": {
-    "repositoryTestsPassed": 1639,
-    "repositoryFilesPassed": 238,
+    "repositoryTestsPassed": 1640,
+    "repositoryFilesPassed": 239,
     "applicationTypesPassed": true,
     "edgeTypesPassed": true,
     "nativeReactOfflineBrowserFixturePassed": true,
