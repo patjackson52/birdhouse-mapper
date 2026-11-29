@@ -2,6 +2,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { NativeArtifactWriter } from './artifact-writer';
 import { artifactTypeForPath, nativeStaticPath, publicDigest, type NativeArtifact } from './native-contract';
+import { joinPublicWork } from './work';
 
 type Asset = NativeArtifact & { path: string };
 let completed: { build: string; assets: Asset[] } | undefined;
@@ -32,7 +33,7 @@ export async function prepareBuildAssets(build: string, writer: NativeArtifactWr
     const missing = new Set(await writer.registerStatic(refs));
     // Four bounded concurrent uploads, followed by a second durable alias check.
     const uploads = batch.filter(file => missing.has(file.asset.hash));
-    for (let at = 0; at < uploads.length; at += 4) await Promise.all(uploads.slice(at, at + 4)
+    for (let at = 0; at < uploads.length; at += 4) await joinPublicWork(uploads.slice(at, at + 4)
       .map(file => writer.put(file.bytes, file.asset.type)));
     if ((await writer.registerStatic(refs)).length) throw Error('Incomplete browser build');
   }

@@ -43,6 +43,10 @@ export async function updateSession(request: NextRequest) {
   );
 
   const pathname = request.nextUrl.pathname;
+  // Overwrite the route marker; caller headers cannot opt a public page into
+  // the neutral authentication layout after anonymous access is withdrawn.
+  request.headers.delete('x-fieldmapper-public-auth');
+  if (['/login','/signup','/signin','/session-expired'].includes(pathname)) request.headers.set('x-fieldmapper-public-auth','true');
   const publicOrigin = getPublicOrigin(request);
   if (!publicOrigin) return new NextResponse(null, { status: 404 });
   // Explicit experimental infrastructure endpoints implement their own checks.

@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { DEFAULT_CONFIG } from './defaults';
 import { buildSiteConfig, type SiteConfig } from './types';
 import { getPublicRenderContext } from '@/lib/public-cache/render-context';
+import { originalUiLiveAccess } from '@/lib/public-cache/live-access';
 
 const CACHE_TAG = 'site-config';
 
@@ -84,7 +85,17 @@ export async function readConfigForPublicCapture(scope: { orgId: string; propert
 /** A publisher render uses its captured revision's public config. Ordinary
  * visitors retain the existing cache and tenant/auth behavior. */
 export async function getConfig(): Promise<SiteConfig> {
-  return getPublicRenderContext()?.config ?? getCachedConfig();
+  const prepared = getPublicRenderContext();
+  if (prepared) return prepared.config;
+  // SQL/import writers cannot call Next's tag invalidation. Cookie/RSC/private
+  // variants deliberately use the live origin; they must not resurrect a
+  // withdrawn published page from its ordinary 60-second config cache.
+  if (process.env.FAIRBANKS_ORIGINAL_UI_CACHE === 'true' &&
+      process.env.FAIRBANKS_STAGING_HOST === 'fairbanks-eagle-update-cache.patjackson52.workers.dev') {
+    if ((await originalUiLiveAccess())?.restricted) return { ...DEFAULT_CONFIG };
+    return readSiteConfig();
+  }
+  return getCachedConfig();
 }
 
 /**

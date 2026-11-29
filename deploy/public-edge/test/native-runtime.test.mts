@@ -62,6 +62,13 @@ it('publishes original documents/data/assets atomically, survives eviction witho
     expect(await response.text()).toContain('Original UI 1'); expect(response.headers.has('set-cookie')).toBe(false);
     const about=await mf.dispatchFetch(origin+'/about',{headers:{accept:'text/html'},redirect:'manual'});
     expect(about.status).toBe(307);expect(about.headers.get('location')).toBe('/');
+    const deep=await mf.dispatchFetch(origin+'/?item='+id,{headers:{accept:'text/html'},redirect:'manual'});
+    expect(deep.status).toBe(307);expect(deep.headers.get('location')).toBe('/map?item='+id);
+    const missing=await mf.dispatchFetch(origin+'/removed-published-page',{headers:{accept:'text/html'}});
+    expect(missing.status).toBe(404);expect(missing.headers.get('x-public-revision')).toBe('1');
+    const saved=await mf.dispatchFetch(origin+'/public/ui/document?path=%2Fmap');
+    expect(saved.status).toBe(200);expect(saved.headers.get('x-public-document-sha256')).toBe((await preparation()).native.documents[1].sha256);
+    expect((await mf.dispatchFetch(origin+'/public/ui/document?path=%2Flogin')).status).toBe(404);
     for (const headers of [{cookie:'private=fixture'}, {authorization:'Bearer fixture'}, {rsc:'1'}, {'next-action':'fixture'}]) {
       const live = await mf.dispatchFetch(origin+'/map', {headers:{accept:'text/html',...headers}});
       expect(live.headers.get('x-public-prepared')).toBe(null); expect(await live.text()).toBe('Live authorized interface');
@@ -78,6 +85,8 @@ it('publishes original documents/data/assets atomically, survives eviction witho
     expect((await mf.dispatchFetch(origin + '/public/ui/current.json')).headers.get('cache-control')).toContain('no-store');
     const nonce = crypto.randomUUID(), fence = (action: string) => admin('/_edge/fence', { method: 'POST', headers: { 'x-fence-action': action, 'x-fence-nonce': nonce } });
     await fence('begin'); expect((await mf.dispatchFetch(origin + '/public/ui/media/' + media.hash)).status).toBe(503);
+    const pending=await mf.dispatchFetch(origin+'/map',{headers:{accept:'text/html'}});
+    expect(pending.status).toBe(503);expect(pending.headers.get('x-public-revision')).toBe('1');
     revision++; includeMedia = false; await fence('end');
     await eventually(async () => (await current())?.revision === '2');
     expect((await mf.dispatchFetch(origin + '/public/ui/media/' + media.hash)).status).toBe(410);

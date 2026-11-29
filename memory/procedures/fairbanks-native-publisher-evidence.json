@@ -1,66 +1,87 @@
 {
-  "checkpoint": "native-publisher-still-unaccepted",
+  "checkpoint": "native-live-correctness-corrections-awaiting-build",
   "publicHost": "https://fairbanks-eagle-update-cache.patjackson52.workers.dev",
-  "liveWebRevision": "fairbanks-cache-00004-jst",
-  "liveWebSource": "1904457dc961927c2903ff312545d9818bac9f65",
-  "liveWorkerVersion": "9f8cc322-d38b-4513-b69a-b0339dc41a9b",
-  "publicDocumentMode": "origin",
-  "nativePublicationEnabled": false,
-  "latestHostedPreparation": {
-    "accepted": false,
-    "httpStatus": 503,
-    "failedStage": "render",
-    "requestMs": 33992,
-    "publicDataAndArtifactStagesCompleted": true,
-    "providerWarmthControlled": false,
-    "generationTimeMeasured": false
+  "liveWebRevision": "fairbanks-cache-00005-m6s",
+  "liveWebSource": "1bd5da1c8607eab84839104d5a059753831afc7b",
+  "liveWorkerVersion": "b41dca4a-53b6-4d24-a561-0c4deecf94fb",
+  "publicDocumentMode": "native",
+  "nativePublicationEnabled": true,
+  "installedRevision": "164",
+  "documents": 5,
+  "browserAssets": 250,
+  "mediaObjects": 35,
+  "rows": {
+    "items": 7,
+    "photos": 17,
+    "updates": 0,
+    "knowledge": 3,
+    "layers": 0
   },
-  "independentActualArtifactChecks": {
-    "mediaPassed": true,
-    "mediaObjects": 35,
-    "photoRows": 17,
-    "browserAssetsPassed": true,
-    "browserAssets": 250,
-    "extractedFromExactDeployedLinuxImage": true,
-    "publicConfigObjectReferences": 15,
-    "eligibleConfigObjects": 14,
-    "missingOptionalIconUsesShippedDefault": true,
-    "ineligibleContentMedia": 0,
-    "signedAuthorityReferences": 0,
-    "restrictedEncoderExercised": true,
-    "businessDataMutations": 0
+  "installedGenerationInternalTimingsMs": {
+    "capture": 1537,
+    "artifacts": 4998,
+    "render": 643,
+    "total": 7220
   },
-  "deployedCorrections": {
-    "freshDeadlinePerSqlQuery": true,
-    "finalDurableWitnessGetsFreshDeadline": true,
-    "artifactTasksJoinedOnFailure": true,
-    "maximumConcurrentStaticRegistrations": 6,
-    "avifHeifAv1AcceptedWithoutReencoding": true
+  "timingLimitations": [
+    "provider warmth uncontrolled",
+    "artifacts previously staged",
+    "not commit-to-client propagation",
+    "not map readiness"
+  ],
+  "hashVerification": {
+    "manifestAndBodies": 10,
+    "allDocuments": true,
+    "currentMatchesInstalled": true,
+    "sampledMedia": 3,
+    "sampledCompiledAssetTypes": [
+      "application/javascript",
+      "text/css",
+      "image/png"
+    ]
   },
-  "sourceCorrectionsAwaitingHostedBuild": {
-    "loopbackHttpPreservesPublicHost": true,
-    "ignoredFetchHostReproducedOnExactNode22Base": true,
-    "realHttpRegressionPassed": true,
-    "rejectedDocumentStreamsCancelled": true,
-    "renderTasksJoinedBeforeTicketRetirement": true
+  "hostedOriginalUiChecks": {
+    "mobile": true,
+    "desktop": true,
+    "mobileBottomSheet": true,
+    "desktopDetailPanel": true,
+    "detailPhotos": true,
+    "fullscreenEscape": true,
+    "liveLoginForm": true,
+    "pageExceptions": 0,
+    "directPublicApiRequests": 0,
+    "rscPrefetchIncludedInFirstHarness": false
   },
+  "sourceReviewCorrectionsAwaitingDeployment": [
+    "property/build reload and hidden previous view",
+    "local request generation and shared pending barrier",
+    "honor rejected shared floor",
+    "public document links/deep links",
+    "revision-witnessed document404/503 and background denials",
+    "offline restrictive pruning and late response guards",
+    "witnessed image-only503 guard",
+    "monotonic failure cleanup and withdrawal recovery",
+    "fresh live B configuration and anonymous eligibility",
+    "join nested artifact tasks"
+  ],
   "validation": {
-    "repositoryTestsPassed": 1640,
-    "repositoryFilesPassed": 239,
+    "targetedRegressionsPassed": true,
     "applicationTypesPassed": true,
     "edgeTypesPassed": true,
-    "nativeReactOfflineBrowserFixturePassed": true,
-    "accountBoundOfflineBrowserFixturePassed": true,
-    "nativeRuntimeMissingAssetEvictionWithdrawalAndStatefulBypassPassed": true
+    "nativeOfflineBrowserPassed": true,
+    "accountBoundOfflineBrowserPassed": true,
+    "publicationRuntimePassed": true,
+    "repositoryTestsPassed": 1663,
+    "repositoryFilesPassed": 244
   },
-  "remaining": {
-    "completeHostedNativeGeneration": true,
-    "hostedVisualAndFunctionalParity": true,
-    "hostedOfflineAndCacheRaceAcceptance": true,
-    "controlledAsleepProviderProof": true,
-    "nativeGenerationFreshnessAndMapReadinessTimings": true,
-    "independentDeployedReviews": true
-  },
+  "remaining": [
+    "deploy corrected generation",
+    "hosted navigation/RSC and parity acceptance",
+    "positive update/layer/file/auth acceptance",
+    "native load/propagation benchmarks",
+    "asleep-provider no-wake proof",
+    "closing deployed reviews"
+  ],
   "productionDnsChanged": false,
   "productionSupabaseChanged": false,
   "privateValuesIncluded": false

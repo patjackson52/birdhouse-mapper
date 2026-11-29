@@ -2,6 +2,8 @@ import { offlineShell } from '../lib/offline/workspace-shell';
 import { isExperimentalOrigin } from '../lib/experimental-sites';
 import { nativeStaticPath, artifactTypeForPath } from '../lib/public-cache/native-contract';
 import { preparedDocumentRoute } from '../lib/public-cache/document';
+import { saveNativeDocument, savedNativeDocument, denyNativeDocument, saveNativeRaster, savedNativeRaster,
+  nativeStateCache, isNativeOfflineStateKey, nativeOfflineStateAvailable } from '../lib/public-cache/offline';
 import { defaultCache } from '@serwist/next/worker';
 import type { PrecacheEntry, SerwistGlobalConfig } from 'serwist';
 import { Serwist, CacheFirst, CacheableResponsePlugin, ExpirationPlugin, NetworkFirst, NetworkOnly, StaleWhileRevalidate } from 'serwist';
@@ -79,8 +81,8 @@ const updateCache = experimentalOrigin === 'https://fairbanks-eagle-update-cache
 function publicDocument(request: Request, response: Response) {
   const u=new URL(request.url);
   const native = response.headers.get('x-public-prepared') === 'native';
-  return updateCache && request.method==='GET' && (native ? nativePublicLocation(request) : publicLocation(u)) && u.origin===experimentalOrigin && response.status===200 && !response.redirected &&
-    (native || response.headers.get('x-public-prepared')==='1') && /^[1-9][0-9]{0,17}$/.test(response.headers.get('x-public-revision')??'') &&
+  return updateCache && request.method==='GET' && native && nativePublicLocation(request) && u.origin===experimentalOrigin && response.status===200 && !response.redirected &&
+    /^[1-9][0-9]{0,17}$/.test(response.headers.get('x-public-revision')??'') &&
     response.headers.get('content-type')?.startsWith('text/html') && !response.headers.has('set-cookie');
 }
 async function savedPublic(request: Request) {
@@ -90,10 +92,7 @@ async function savedPublic(request: Request) {
   if(response && publicDocument(request,response)) {
     // Native HTML contains only a public initial view. Its existing provider
     // labels navigator.offline after hydration; never rewrite Flight/React HTML.
-    if (response.headers.get('x-public-prepared') === 'native') return response;
-    const html=(await response.text()).replace('<html lang="en">','<html lang="en" data-public-state="stale">')
-      .replace('<div id="public-status" role="status"></div>','<div id="public-status" role="status" data-state="stale">Offline — showing last-known public data. Reconnect to check for updates.</div>');
-    return new Response(html,{status:200,headers:response.headers});
+    return savedNativeDocument(request.url).catch(() => undefined);
   }
 }
 
@@ -189,6 +188,7 @@ if (experiment) {
         const cache = await caches.open(name);
         for (const request of await cache.keys()) {
           const url = new URL(request.url);
+          if (name === nativeStateCache && isNativeOfflineStateKey(request.url) && await nativeOfflineStateAvailable().catch(() => false)) continue;
           if (name === publicCache && updateCache) {
             const response=await cache.match(request);
             if(response && publicDocument(request,response))continue;
@@ -239,17 +239,11 @@ const serwist = new Serwist({
     // last-known bytes offline. Private files never match this namespace.
     { matcher: ({url}) => nativeMedia(url), handler: new NetworkOnly({
       fetchOptions: { cache: 'no-store', credentials: 'omit', redirect: 'error' }, plugins: [{
-        handlerDidError: async ({request}) => (await caches.open(nativeMediaCache)).match(request),
+        handlerDidError: async ({request}) => savedNativeRaster(request).catch(() => undefined),
         fetchDidSucceed: async ({request, response}) => {
-          const cache = await caches.open(nativeMediaCache);
-          if ([401,403,404,410].includes(response.status)) { await cache.delete(request); return response; }
-          if (response?.status !== 200 || response.redirected || response.headers.get('x-public-media') !== 'native' ||
-              !/^image\/(?:png|jpeg|webp|avif|gif)$/.test(response.headers.get('content-type') ?? '') || response.headers.has('set-cookie')) return response;
-          const bytes = await response.clone().arrayBuffer();
-          if (bytes.byteLength > 10_485_760) return response;
-          const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), n => n.toString(16).padStart(2,'0')).join('');
-          if (new URL(request.url).pathname !== '/public/ui/media/' + hash) return response;
-          await cache.put(request, response.clone());
+          await saveNativeRaster(request,response).catch(() => {});
+          if ([401,403,404,410].includes(response.status) || response.status===503 && /^[1-9][0-9]{0,17}$/.test(response.headers.get('x-public-revision')??'')) for (const client of await self.clients.matchAll({type:'window'}))
+            client.postMessage({type:'PUBLIC_NATIVE_REFRESH'});
           return response;
         },
       }],
@@ -261,10 +255,9 @@ const serwist = new Serwist({
       // Navigation preloads bypass fetchDidSucceed. Clone before respondWith
       // consumes the body, including when the response came from preload.
       handlerWillRespond: async ({request, response}) => {
-        if (updateCache && response && [401,403,404,410].includes(response.status) && nativePublicLocation(request))
-          await (await caches.open(publicCache)).delete(new URL(request.url).origin+new URL(request.url).pathname);
-        if(response && publicDocument(request,response))
-          await (await caches.open(publicCache)).put(new URL(request.url).origin+new URL(request.url).pathname,response.clone());
+        if (updateCache && response && nativePublicLocation(request))
+          await denyNativeDocument(request.url,response).catch(() => {});
+        if(response && publicDocument(request,response)) await saveNativeDocument(request.url,response).catch(() => {});
         return response;
       },
       handlerDidRespond: async ({request, response}) => {

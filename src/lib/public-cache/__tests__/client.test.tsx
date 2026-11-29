@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PublicCacheProvider, usePublicCache } from '../client';
 import { view } from './fixture';
+import { acceptNativeOfflineView } from '../offline';
 
 class Socket {
   static instances: Socket[] = [];
@@ -63,5 +64,55 @@ describe('current public data in the original React tree', () => {
     render(<PublicCacheProvider initial={view()}><Probe /></PublicCacheProvider>);
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     expect(screen.queryByText('Public marker 43')).not.toBeInTheDocument();
+  });
+  it('hides the previous property and reloads after a completed binding change even when pending was missed', async () => {
+    const { reload } = setup();
+    const next = view('43'); const property = '77777777-7777-4777-8777-777777777777';
+    next.property.id = property; next.config.propertyId = property;
+    next.rows.items = next.rows.items.map(item => ({ ...item, property_id: property }));
+    next.rows.photos = next.rows.photos.map(photo => ({ ...photo, property_id: property }));
+    vi.spyOn(globalThis,'fetch').mockResolvedValue(Response.json(next,{headers:{'x-public-revision':'43'}}));
+    render(<PublicCacheProvider initial={view()}><Probe /></PublicCacheProvider>);
+    await waitFor(()=>expect(reload).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('original-content').parentElement).toHaveStyle({visibility:'hidden'});
+    expect(screen.queryByText('Public marker 43')).not.toBeInTheDocument();
+  });
+
+  it('keeps a delayed pre-pending success hidden until a fresh request verifies the same revision',async()=>{
+    const {notify}=setup();let release!:(response:Response)=>void;
+    const network=vi.spyOn(globalThis,'fetch').mockReturnValueOnce(new Promise(resolve=>{release=resolve;}));
+    render(<PublicCacheProvider initial={view()}><Probe /></PublicCacheProvider>);
+    await waitFor(()=>expect(network).toHaveBeenCalledTimes(1));
+    notify(true);release(reply('42'));
+    await waitFor(()=>expect(screen.getByTestId('original-content').parentElement).toHaveStyle({visibility:'hidden'}));
+    expect(screen.getByRole('status')).toHaveTextContent('being published');
+    network.mockResolvedValueOnce(reply('42'));notify(false);
+    await waitFor(()=>expect(screen.getByTestId('original-content').parentElement).not.toHaveStyle({visibility:'hidden'}));
+  });
+
+  it.each([false,true])('honors a newer shared-tab floor before applying data or reloading a new build (%s)',async(newBuild)=>{
+    const {reload}=setup(),origin='https://fairbanks-eagle-update-cache.patjackson52.workers.dev';
+    const buckets=new Map<string,Map<string,Response>>();let tail=Promise.resolve();
+    vi.stubGlobal('location',{hostname:new URL(origin).hostname,origin,reload});
+    vi.stubGlobal('navigator',{onLine:true,locks:{request:(_name:string,work:()=>Promise<unknown>)=>{
+      const result=tail.then(work);tail=result.then(()=>undefined,()=>undefined);return result;
+    }}});
+    vi.stubGlobal('caches',{open:async(name:string)=>{
+      let values=buckets.get(name);if(!values){values=new Map();buckets.set(name,values);}
+      const key=(request:Request|string)=>typeof request==='string'?new URL(request,origin).href:request.url;
+      return {match:async(request:Request|string)=>values!.get(key(request))?.clone(),
+        put:async(request:Request|string,response:Response)=>{values!.set(key(request),response.clone());},
+        delete:async(request:Request|string)=>values!.delete(key(request)),keys:async()=>Array.from(values!.keys()).map(url=>new Request(url))};
+    },delete:async(name:string)=>buckets.delete(name)});
+    let release!:(response:Response)=>void;
+    const network=vi.spyOn(globalThis,'fetch').mockReturnValueOnce(new Promise(resolve=>{release=resolve;}));
+    render(<PublicCacheProvider initial={view()}><Probe /></PublicCacheProvider>);
+    await waitFor(()=>expect(network).toHaveBeenCalledTimes(1));
+    // Another tab finishes revision44 while this tab's revision43 HTTP is held.
+    expect(await acceptNativeOfflineView(view('44'))).toBe(true);
+    release(reply('43',newBuild?'new-build':'native-test-build'));
+    await waitFor(()=>expect(screen.getByRole('status')).toHaveTextContent('being published'));
+    expect(screen.getByTestId('original-content').parentElement).toHaveStyle({visibility:'hidden'});
+    expect(screen.queryByText('Public marker 43')).not.toBeInTheDocument();expect(reload).not.toHaveBeenCalled();
   });
 });

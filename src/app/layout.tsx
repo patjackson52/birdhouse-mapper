@@ -16,6 +16,7 @@ import { headers } from 'next/headers';
 import { SpeedInsights } from '@vercel/speed-insights/next';
 import { getPublicRenderContext } from '@/lib/public-cache/render-context';
 import { PublicCacheProvider } from '@/lib/public-cache/client';
+import { originalUiLiveAccess } from '@/lib/public-cache/live-access';
 
 export async function generateMetadata(): Promise<Metadata> {
   const headersList = await headers();
@@ -54,12 +55,16 @@ export default async function RootLayout({
     );
   }
 
+  const publicRender = getPublicRenderContext();
+  const liveAccess = publicRender ? null : await originalUiLiveAccess();
+  if (liveAccess?.restricted && headersList.get('x-fieldmapper-public-auth') !== 'true') {
+    return <html lang="en"><body><main><p>This public page is unavailable.</p><a href="/login">Sign in</a></main></body></html>;
+  }
   const config = await getConfig();
   const theme = resolveTheme(config.theme, config.mapStyle);
   const cssVars = themeToCssVars(theme);
 
-  const publicRender = getPublicRenderContext();
-  const user = publicRender ? null : (await createClient().auth.getUser()).data.user;
+  const user = publicRender ? null : liveAccess ? liveAccess.user : (await createClient().auth.getUser()).data.user;
 
   const preview = publicRender ? null : await getPuckPreview(headersList.get('x-preview') === 'true', config.propertyId);
   const puckRoot = (preview?.puck_root_draft ?? config.puckRoot) as Data | null;

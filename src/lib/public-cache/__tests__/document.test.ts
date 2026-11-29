@@ -18,6 +18,7 @@ describe('original Next public document boundary', () => {
   it('admits ordinary documents and preserves direct item links without an alternate full-map route', () => {
     for (const path of ['/', '/map', '/about', '/list']) expect(preparedDocumentRoute(request(path))).toBe(path);
     expect(preparedDocumentRoute(request('/map?item=11111111-1111-4111-8111-111111111111'))).toBe('/map');
+    expect(preparedDocumentRoute(request('/?item=11111111-1111-4111-8111-111111111111'))).toBe('/');
     expect(preparedDocumentRoute(request('/map', { method: 'HEAD' }))).toBe('/map');
   });
 

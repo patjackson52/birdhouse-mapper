@@ -3,7 +3,7 @@
 import { OFFLINE_PROPERTY_COLUMNS } from '@/lib/offline/types';
 import { Suspense, useEffect, useState, useRef } from "react";
 import dynamic from "next/dynamic";
-import Link from "next/link";
+import Link from "@/lib/public-cache/Link";
 import { useSearchParams, useRouter } from "next/navigation";
 import type {
   Item,

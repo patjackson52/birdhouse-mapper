@@ -4,7 +4,9 @@
 
 Proposed; original-component adapters, writer coverage, native document/asset
 publication and offline transport are implemented in source. Hosted native
-generation/cache acceptance remains incomplete. B serves the original live Next interface. No
+generation and desktop/mobile original-interface checks now pass on isolated B.
+B serves prepared original Next documents; corrected race guards await deployment
+and full load/update/idle acceptance remains incomplete. No
 production cutover. Replaces the reduced public renderer as the intended cache.
 
 ## Context
@@ -50,7 +52,12 @@ permission stores. Maintenance and public knowledge are part of the read model;
 the nine-table map plan alone is insufficient. Prepared navigation uses ordinary
 document links to keep cached Next documents separate from live RSC responses.
 Public configuration changes select the original home/about/Puck components and
-theme. Initial freshness checking does not alter the original visible layout.
+theme. Public offline documents and rasters use a revision floor and a shared
+Web Lock. Pending/withdrawal barriers invalidate older in-flight checks across tabs;
+negative document/media witnesses close reopening until a fresh current check.
+Optional cache cleanup discards bytes while preserving the monotonic guard.
+Anonymous live B variants also enforce current whole-view eligibility, including
+neutral configuration in the shared authentication layout. Initial freshness checking does not alter the original visible layout.
 
 Capture a complete generation before advancing the pointer. Check the database
 revision and outstanding writers after rendering; discard a generation crossed

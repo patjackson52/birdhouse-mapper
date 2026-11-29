@@ -6,6 +6,7 @@ import { artifactHash, rasterTypes, type NativeArtifact } from './native-contrac
 import { boundedPublicBytes } from './bounded';
 import type { PublicView } from './view';
 import { logoVariants, defaultLogos } from './logo-paths';
+import { joinPublicWork } from './work';
 
 export type MediaMetadata = { version: string; type: string; bytes: number; hosts: string[] };
 export type MediaLookup = (bucket: string, path: string, photo: string | null) => Promise<unknown>;
@@ -61,7 +62,7 @@ export async function prepareNativeMedia(view: PublicView, api: string, lookup: 
   }
   const photos = [];
   for (let at = 0; at < view.rows.photos.length; at += 4) {
-    const batch = await Promise.all(view.rows.photos.slice(at, at + 4).map(async photo => {
+    const batch = await joinPublicWork(view.rows.photos.slice(at, at + 4).map(async photo => {
       const url = await media('vault-public', photo.storage_path, photo.id);
       if (!url) return null;
       aliases[photo.storage_path] = url; return photo;

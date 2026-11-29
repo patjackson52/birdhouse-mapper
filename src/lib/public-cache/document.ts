@@ -3,7 +3,8 @@
 import type { SiteConfig } from '../config/types';
 const routes = new Set(['/', '/map', '/about', '/list']);
 const reserved = new Set(['api', 'admin', 'account', 'manage', 'org', 'platform', 'setup', 'login', 'signin', 'signup',
-  'onboard', 'p', 'items', 'invite', 'species', 'knowledge', 'go', 'offline', 'public', '_edge', '_next', 'map', 'about', 'list']);
+  'onboard', 'p', 'items', 'invite', 'species', 'knowledge', 'go', 'offline', 'public', '_edge', '_next', 'map', 'about', 'list',
+  'google-photos-picker', 'session-expired']);
 function configuredRoute(path: string): boolean {
   return /^\/[a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63}){0,4}$/.test(path) && !reserved.has(path.split('/')[1]);
 }
@@ -33,7 +34,7 @@ export function preparedDocumentRoute(request: Request, options: { publishedPath
     /^text\/html(?:\s*;|\s*$)/i.test(value.trim()))) return null;
   if (url.search) {
     const entries = Array.from(url.searchParams.entries());
-    if (url.pathname !== '/map' || entries.length !== 1 || entries[0][0] !== 'item' ||
+    if (!['/','/map'].includes(url.pathname) || entries.length !== 1 || entries[0][0] !== 'item' ||
         !uuid.test(entries[0][1])) return null;
   }
   return url.pathname;
