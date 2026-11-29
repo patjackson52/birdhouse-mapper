@@ -160,6 +160,7 @@ vi.mock('@/lib/offline/provider', () => ({
     syncProperty: vi.fn(),
     triggerSync: vi.fn(),
     db: {
+      transaction:vi.fn(async(_mode:string,_tables:unknown,_work:()=>Promise<unknown>)=>_work()),
       orgs: { toArray: vi.fn().mockResolvedValue([]) },
       properties: {
         toArray: vi.fn().mockResolvedValue([]),

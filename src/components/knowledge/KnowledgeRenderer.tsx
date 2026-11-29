@@ -1,7 +1,8 @@
 import type { KnowledgeItem } from '@/lib/knowledge/types';
+import type { PublicKnowledge } from '@/lib/public-cache/view';
 
 interface KnowledgeRendererProps {
-  item: KnowledgeItem;
+  item: KnowledgeItem | PublicKnowledge;
   showTitle?: boolean;
   showTags?: boolean;
   showAttachments?: boolean;

@@ -2,15 +2,23 @@
 
 import { useEffect, useState } from 'react';
 import { getKnowledgeItems } from '@/lib/knowledge/actions';
-import type { KnowledgeItem } from '@/lib/knowledge/types';
+import type { PublicKnowledge } from '@/lib/public-cache/view';
+import { usePublicCache } from '@/lib/public-cache/client';
 import type { KnowledgeListProps } from '../../types';
 import { proseSizeClasses } from '../../text-styles';
 
 export function KnowledgeList({ tagFilter = [], maxItems = 6, layout = 'grid', columns = 3, textSize = 'medium' }: KnowledgeListProps) {
-  const [items, setItems] = useState<KnowledgeItem[]>([]);
+  const prepared = usePublicCache();
+  const [items, setItems] = useState<PublicKnowledge[]>([]);
   const [loading, setLoading] = useState(true);
+  const tagsKey = JSON.stringify(tagFilter);
 
   useEffect(() => {
+    if (prepared.prepared) {
+      setItems((prepared.view?.knowledge ?? []).filter(item => !tagFilter.length || item.tags.some(tag => tagFilter.includes(tag)))
+        .sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, maxItems));
+      setLoading(false); return;
+    }
     async function load() {
       // For public Puck pages, we need to fetch public knowledge items
       // This relies on the RLS policy allowing public visibility reads
@@ -22,7 +30,7 @@ export function KnowledgeList({ tagFilter = [], maxItems = 6, layout = 'grid', c
       setLoading(false);
     }
     load();
-  }, [tagFilter, maxItems]);
+  }, [tagsKey, maxItems, prepared.view?.revision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (loading) {
     return (

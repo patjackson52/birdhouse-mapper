@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import Dexie from 'dexie';
 import { OfflineDatabase } from '../db';
 import 'fake-indexeddb/auto';
 
@@ -11,9 +12,26 @@ describe('OfflineDatabase', () => {
     db = new OfflineDatabase();
   });
 
+  it('removes unpublished content from previously cached properties on upgrade', async () => {
+    const previous = new Dexie(db.name);
+    previous.version(3).stores({ properties: 'id,org_id,slug' });
+    await previous.table('properties').put({
+      id: 'prop-1', org_id: 'org-1', name: 'Published',
+      puck_pages_draft: { '/': 'private' }, puck_root_draft: { text: 'private' },
+      puck_page_meta: { '/private-slug': { title: 'private' } },
+    });
+    previous.close();
+    await db.open();
+    expect(await db.properties.get('prop-1')).toEqual({
+      id: 'prop-1', org_id: 'org-1', name: 'Published',
+    });
+  });
+
   it('should initialize with all expected tables', () => {
     const tableNames = db.tables.map((t) => t.name).sort();
     expect(tableNames).toEqual([
+      'account_authority',
+      'account_capabilities',
       'custom_fields',
       'entities',
       'entity_types',

@@ -4,12 +4,12 @@ import { useEffect, useState } from 'react';
 import { useConfig } from '@/lib/config/client';
 import { useOfflineStore } from '@/lib/offline/provider';
 import { OfflineCacheManager } from '@/components/manage/OfflineCacheManager';
-import type { Property } from '@/lib/types';
+import type { OfflineProperty } from '@/lib/offline/types';
 
 export default function OfflinePage() {
   const config = useConfig();
   const { db } = useOfflineStore();
-  const [properties, setProperties] = useState<Property[]>([]);
+  const [properties, setProperties] = useState<OfflineProperty[]>([]);
   const [orgId, setOrgId] = useState<string>('');
 
   useEffect(() => {

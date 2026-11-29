@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/lib/public-cache/Link';
 import type { HeroProps } from '../../types';
 import { resolveLink } from '../../fields/link-utils';
 import { IconRenderer } from '../../icons/IconRenderer';

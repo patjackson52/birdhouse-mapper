@@ -1,0 +1,77 @@
+{
+  "status": "incomplete-original-native-cache",
+  "worker": {
+    "version": "94ea347b-3cc2-452b-b148-6fa59c8eec96",
+    "mode": "origin"
+  },
+  "gateway": {
+    "gatewayDeployed": true,
+    "revision": "fairbanks-compat-cache-00004-25r",
+    "sourceBlob": "49423559d7e224c7b731bcadce46a8dd9562b1ab",
+    "minInstances": 0,
+    "maxInstances": 2,
+    "otherContainersPreserved": true
+  },
+  "nativeFrontendDeployed": false,
+  "nativePublisherImplemented": false,
+  "dependencySqlApplied": true,
+  "vaultPolicyApplied": true,
+  "dataCapture": {
+    "capturePassed": true,
+    "sourceRevisionUnchanged": true,
+    "dataMs": 1193,
+    "relatedMs": 595,
+    "totalCaptureMs": 1879,
+    "counts": {
+      "items": 7,
+      "photos": 17,
+      "knowledge": 3,
+      "attachments": 0,
+      "itemsWithMaintenance": 7,
+      "layers": 0,
+      "authorCards": 0
+    },
+    "providerWarmthNotProven": true,
+    "privateValuesPrinted": false
+  },
+  "authAndPublication": {
+    "created": true,
+    "passwordLogin": true,
+    "tokenRefresh": true,
+    "tokenFlowsNeedNoPublication": true,
+    "profileExists": true,
+    "createPublication": true,
+    "deleted": true,
+    "deletePublication": true,
+    "profileDeletePublication": true,
+    "fixtureClean": true,
+    "noUnexpectedMemberships": true,
+    "publicationRevisionAdvanced": true
+  },
+  "fixtureCleanup": {
+    "fixtureClean": true,
+    "authenticatedRoleOnly": true,
+    "verifiedFixtureSubjects": true,
+    "counts": {
+      "auth_users": "0",
+      "profiles": "0",
+      "sessions": "0",
+      "refresh_tokens": "0",
+      "open_intents": "0"
+    }
+  },
+  "framingRegression": {
+    "priorGatewayFailsFramingCheck": true,
+    "newGatewayChecksPassed": 9
+  },
+  "validation": {
+    "repositoryTests": 1630,
+    "repositoryTestFiles": 232,
+    "publicCacheTests": 29,
+    "gatewayTests": 9,
+    "typeScriptPassed": true,
+    "productionBuildPassed": true
+  },
+  "productionDnsChanged": false,
+  "rawEvidenceEncrypted": true
+}

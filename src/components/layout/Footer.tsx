@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import Link from '@/lib/public-cache/Link';
 import { useConfig } from '@/lib/config/client';
 
 export default function Footer() {

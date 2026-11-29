@@ -1,32 +1,16 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { getEditorPuckData } from '@/lib/config/puck-preview';
 
 /**
  * Temporary debug endpoint to inspect raw Puck data from Supabase.
  * DELETE THIS FILE after debugging.
  */
 export async function GET() {
-  const supabase = createClient();
-
-  const { data: org } = await supabase
-    .from('orgs')
-    .select('default_property_id')
-    .limit(1)
-    .single();
-
-  if (!org?.default_property_id) {
-    return NextResponse.json({ error: 'No property found' }, { status: 404 });
+  const result = await getEditorPuckData();
+  if ('error' in result) {
+    return NextResponse.json({ error: 'Unavailable' }, { status: 404 });
   }
-
-  const { data: property, error } = await supabase
-    .from('properties')
-    .select('puck_pages, puck_pages_draft, puck_root, puck_root_draft')
-    .eq('id', org.default_property_id)
-    .single();
-
-  if (error || !property) {
-    return NextResponse.json({ error: error?.message }, { status: 500 });
-  }
+  const property = result.data;
 
   // Find all empty text nodes in the data
   const emptyTextNodes: Array<{ path: string; node: unknown }> = [];

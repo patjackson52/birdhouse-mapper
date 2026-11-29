@@ -3,15 +3,22 @@
 import { useEffect, useState } from 'react';
 import { getKnowledgeItem, getAttachments } from '@/lib/knowledge/actions';
 import KnowledgeRenderer from '@/components/knowledge/KnowledgeRenderer';
-import type { KnowledgeItem } from '@/lib/knowledge/types';
+import type { PublicKnowledge } from '@/lib/public-cache/view';
+import { usePublicCache } from '@/lib/public-cache/client';
 import type { KnowledgeEmbedProps } from '../../types';
 
 export function KnowledgeEmbed({ knowledgeItemId, showTitle = true, showAttachments = true, textSize = 'medium' }: KnowledgeEmbedProps) {
-  const [item, setItem] = useState<KnowledgeItem | null>(null);
+  const prepared = usePublicCache();
+  const [item, setItem] = useState<PublicKnowledge | null>(null);
   const [attachments, setAttachments] = useState<Array<{ vault_item_id: string; file_name: string; mime_type: string | null; file_size: number }>>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (prepared.prepared) {
+      setItem(prepared.view?.knowledge.find(item => item.id === knowledgeItemId) ?? null);
+      setAttachments(showAttachments ? prepared.view?.attachments[knowledgeItemId] ?? [] : []);
+      setLoading(false); return;
+    }
     if (!knowledgeItemId) {
       setLoading(false);
       return;
@@ -29,7 +36,7 @@ export function KnowledgeEmbed({ knowledgeItemId, showTitle = true, showAttachme
       setLoading(false);
     }
     load();
-  }, [knowledgeItemId, showAttachments]);
+  }, [knowledgeItemId, showAttachments, prepared.view?.revision]);
 
   if (loading) {
     return <div className="animate-pulse h-32 bg-sage-light rounded-lg mx-auto max-w-4xl" />;

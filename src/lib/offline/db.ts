@@ -9,7 +9,6 @@ import type {
   Photo,
   Entity,
   EntityType,
-  Property,
   Org,
   Role,
   OrgMembership,
@@ -20,7 +19,10 @@ import type {
   SyncMetadata,
   TileCacheMetadata,
   CachedRecord,
+  OfflineProperty,
 } from './types';
+import type { OfflineCapabilityRecord } from './account-types';
+import { accountIsolationEnabled } from './account-identity';
 
 type Cached<T> = T & CachedRecord;
 
@@ -38,7 +40,7 @@ export class OfflineDatabase extends Dexie {
   item_entities!: EntityTable<Cached<Record<string, unknown>>, 'id'>;
   update_entities!: EntityTable<Cached<Record<string, unknown>>, 'id'>;
   location_history!: EntityTable<Cached<Record<string, unknown>>, 'id'>;
-  properties!: EntityTable<Cached<Property>, 'id'>;
+  properties!: EntityTable<Cached<OfflineProperty>, 'id'>;
   orgs!: EntityTable<Cached<Org>, 'id'>;
   roles!: EntityTable<Cached<Role>, 'id'>;
   org_memberships!: EntityTable<Cached<OrgMembership>, 'id'>;
@@ -47,9 +49,15 @@ export class OfflineDatabase extends Dexie {
   sync_metadata!: EntityTable<SyncMetadata, 'id'>;
   tile_cache_metadata!: EntityTable<TileCacheMetadata, 'id'>;
   geo_layer_cache!: EntityTable<{ id: string; version: string; geojson: import('geojson').FeatureCollection; fetchedAt: string }, 'id'>;
+  account_capabilities!: EntityTable<OfflineCapabilityRecord, 'id'>;
+  account_authority!: EntityTable<{id:string;epoch:number;revoked:boolean},'id'>;
+  readonly actorUserId: string | null;
+  readonly accountBound: boolean;
 
-  constructor() {
-    super('birdhousemapper-offline');
+  constructor(name = 'birdhousemapper-offline', actorUserId: string | null = null) {
+    super(name);
+    this.actorUserId = actorUserId;
+    this.accountBound = name.startsWith('birdhousemapper-account-');
 
     this.version(1).stores({
       items: 'id, org_id, property_id, item_type_id, status, created_at',
@@ -81,12 +89,42 @@ export class OfflineDatabase extends Dexie {
     this.version(3).stores({
       geo_layer_cache: '&id, version, fetchedAt',
     });
+
+    this.version(4).stores({}).upgrade(tx =>
+      tx.table('properties').toCollection().modify(row => {
+        delete row.puck_pages_draft;
+        delete row.puck_root_draft;
+        delete row.puck_page_meta;
+      })
+    );
+    // Additive local metadata only. Never assign legacy pending writes to a user.
+    this.version(5).stores({
+      mutation_queue: 'id, status, created_at, table, actor_user_id',
+      account_capabilities: 'id, subject, propertyId, issuedAt',
+      account_authority:'id',
+    });
   }
 }
 
 let dbInstance: OfflineDatabase | null = null;
+let activeActor: string | null = null;
+const actorDatabases = new Map<string,OfflineDatabase>();
 
-export function getOfflineDb(): OfflineDatabase {
+export function setOfflineActor(actor: string | null) { activeActor = actor; }
+export function getOfflineActor() { return activeActor; }
+
+export function getOfflineDb(actor?: string | null): OfflineDatabase {
+  if (accountIsolationEnabled()) {
+    const subject = actor === undefined ? activeActor : actor;
+    if (subject !== null && !/^[a-f0-9-]{36}$/.test(subject)) throw new Error('Invalid offline account');
+    const key = subject ?? 'anonymous';
+    let accountDb = actorDatabases.get(key);
+    if (!accountDb) {
+      accountDb = new OfflineDatabase('birdhousemapper-account-'+key,subject);
+      actorDatabases.set(key,accountDb);
+    }
+    return accountDb;
+  }
   if (!dbInstance) {
     dbInstance = new OfflineDatabase();
     if (typeof window !== 'undefined') {

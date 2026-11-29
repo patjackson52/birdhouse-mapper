@@ -29,13 +29,17 @@ describe('buildSiteConfig', () => {
       puck_pages: null,
       puck_root: null,
       puck_template: null,
-      puck_pages_draft: null,
-      puck_root_draft: null,
-      puck_page_meta: null,
+      puck_pages_draft: { '/': { text: 'Private draft copy' } },
+      puck_root_draft: { text: 'Private draft chrome' },
+      puck_page_meta: { '/secret': { title: 'Private draft title' } },
     };
 
     const config = buildSiteConfig(org, property);
 
+    expect(config).not.toHaveProperty('puckPagesDraft');
+    expect(config).not.toHaveProperty('puckRootDraft');
+    expect(config).not.toHaveProperty('puckPageMeta');
+    expect(JSON.stringify(config)).not.toContain('Private draft');
     expect(config.siteName).toBe('Eagle River Property');
     expect(config.tagline).toBe('Tracking nests');
     expect(config.locationName).toBe('Bainbridge Island');

@@ -1,0 +1,334 @@
+{
+  "method": "original-ui-physical-and-native-react-current-v1",
+  "samplesPerCell": 3,
+  "networkLocations": 1,
+  "providerWarmthControlled": false,
+  "profiles": {
+    "desktop": {
+      "viewport": "1150x850",
+      "cpuThrottle": 1,
+      "networkThrottle": "none"
+    },
+    "mobile4g": {
+      "viewport": "393x851",
+      "cpuThrottle": 4,
+      "latencyMs": 150,
+      "downBitsPerSecond": 1600000,
+      "upBitsPerSecond": 750000
+    }
+  },
+  "results": [
+    {
+      "target": "production",
+      "profile": "desktop",
+      "route": "/",
+      "browserCache": "fresh",
+      "physicalReady": {
+        "samples": 3,
+        "minMs": 960,
+        "medianMs": 1076,
+        "maxMs": 1944
+      },
+      "nativeCurrentAppliedReady": null,
+      "directCloudRunRequests": 0,
+      "rscRequests": 3,
+      "serviceWorkerControlRecorded": false,
+      "controlledSamples": null
+    },
+    {
+      "target": "production",
+      "profile": "desktop",
+      "route": "/",
+      "browserCache": "cached",
+      "physicalReady": {
+        "samples": 3,
+        "minMs": 396,
+        "medianMs": 408,
+        "maxMs": 472
+      },
+      "nativeCurrentAppliedReady": null,
+      "directCloudRunRequests": 0,
+      "rscRequests": 3,
+      "serviceWorkerControlRecorded": false,
+      "controlledSamples": null
+    },
+    {
+      "target": "production",
+      "profile": "desktop",
+      "route": "/map",
+      "browserCache": "fresh",
+      "physicalReady": {
+        "samples": 3,
+        "minMs": 5689,
+        "medianMs": 6431,
+        "maxMs": 6548
+      },
+      "nativeCurrentAppliedReady": null,
+      "directCloudRunRequests": 0,
+      "rscRequests": 9,
+      "serviceWorkerControlRecorded": false,
+      "controlledSamples": null
+    },
+    {
+      "target": "production",
+      "profile": "desktop",
+      "route": "/map",
+      "browserCache": "cached",
+      "physicalReady": {
+        "samples": 3,
+        "minMs": 734,
+        "medianMs": 937,
+        "maxMs": 971
+      },
+      "nativeCurrentAppliedReady": null,
+      "directCloudRunRequests": 0,
+      "rscRequests": 15,
+      "serviceWorkerControlRecorded": false,
+      "controlledSamples": null
+    },
+    {
+      "target": "production",
+      "profile": "mobile4g",
+      "route": "/",
+      "browserCache": "fresh",
+      "physicalReady": {
+        "samples": 3,
+        "minMs": 10568,
+        "medianMs": 10616,
+        "maxMs": 10828
+      },
+      "nativeCurrentAppliedReady": null,
+      "directCloudRunRequests": 0,
+      "rscRequests": 3,
+      "serviceWorkerControlRecorded": false,
+      "controlledSamples": null
+    },
+    {
+      "target": "production",
+      "profile": "mobile4g",
+      "route": "/",
+      "browserCache": "cached",
+      "physicalReady": {
+        "samples": 3,
+        "minMs": 408,
+        "medianMs": 448,
+        "maxMs": 568
+      },
+      "nativeCurrentAppliedReady": null,
+      "directCloudRunRequests": 0,
+      "rscRequests": 3,
+      "serviceWorkerControlRecorded": false,
+      "controlledSamples": null
+    },
+    {
+      "target": "production",
+      "profile": "mobile4g",
+      "route": "/map",
+      "browserCache": "fresh",
+      "physicalReady": {
+        "samples": 3,
+        "minMs": 9457,
+        "medianMs": 9661,
+        "maxMs": 9869
+      },
+      "nativeCurrentAppliedReady": null,
+      "directCloudRunRequests": 0,
+      "rscRequests": 9,
+      "serviceWorkerControlRecorded": false,
+      "controlledSamples": null
+    },
+    {
+      "target": "production",
+      "profile": "mobile4g",
+      "route": "/map",
+      "browserCache": "cached",
+      "physicalReady": {
+        "samples": 3,
+        "minMs": 854,
+        "medianMs": 884,
+        "maxMs": 1192
+      },
+      "nativeCurrentAppliedReady": null,
+      "directCloudRunRequests": 0,
+      "rscRequests": 15,
+      "serviceWorkerControlRecorded": false,
+      "controlledSamples": null
+    },
+    {
+      "target": "native",
+      "profile": "desktop",
+      "route": "/",
+      "browserCache": "fresh",
+      "physicalReady": {
+        "samples": 3,
+        "minMs": 1280,
+        "medianMs": 1300,
+        "maxMs": 1304
+      },
+      "nativeCurrentAppliedReady": {
+        "samples": 3,
+        "minMs": 1303,
+        "medianMs": 1328,
+        "maxMs": 1329
+      },
+      "directCloudRunRequests": 0,
+      "rscRequests": 0,
+      "serviceWorkerControlRecorded": true,
+      "controlledSamples": 0
+    },
+    {
+      "target": "native",
+      "profile": "desktop",
+      "route": "/",
+      "browserCache": "cached",
+      "physicalReady": {
+        "samples": 3,
+        "minMs": 756,
+        "medianMs": 812,
+        "maxMs": 908
+      },
+      "nativeCurrentAppliedReady": {
+        "samples": 3,
+        "minMs": 778,
+        "medianMs": 843,
+        "maxMs": 933
+      },
+      "directCloudRunRequests": 0,
+      "rscRequests": 0,
+      "serviceWorkerControlRecorded": true,
+      "controlledSamples": 3
+    },
+    {
+      "target": "native",
+      "profile": "desktop",
+      "route": "/map",
+      "browserCache": "fresh",
+      "physicalReady": {
+        "samples": 3,
+        "minMs": 1198,
+        "medianMs": 1439,
+        "maxMs": 1656
+      },
+      "nativeCurrentAppliedReady": {
+        "samples": 3,
+        "minMs": 1215,
+        "medianMs": 1455,
+        "maxMs": 1673
+      },
+      "directCloudRunRequests": 0,
+      "rscRequests": 0,
+      "serviceWorkerControlRecorded": true,
+      "controlledSamples": 2
+    },
+    {
+      "target": "native",
+      "profile": "desktop",
+      "route": "/map",
+      "browserCache": "cached",
+      "physicalReady": {
+        "samples": 3,
+        "minMs": 530,
+        "medianMs": 588,
+        "maxMs": 602
+      },
+      "nativeCurrentAppliedReady": {
+        "samples": 3,
+        "minMs": 541,
+        "medianMs": 604,
+        "maxMs": 619
+      },
+      "directCloudRunRequests": 0,
+      "rscRequests": 0,
+      "serviceWorkerControlRecorded": true,
+      "controlledSamples": 3
+    },
+    {
+      "target": "native",
+      "profile": "mobile4g",
+      "route": "/",
+      "browserCache": "fresh",
+      "physicalReady": {
+        "samples": 3,
+        "minMs": 10844,
+        "medianMs": 11024,
+        "maxMs": 11216
+      },
+      "nativeCurrentAppliedReady": {
+        "samples": 3,
+        "minMs": 10868,
+        "medianMs": 11052,
+        "maxMs": 11244
+      },
+      "directCloudRunRequests": 0,
+      "rscRequests": 0,
+      "serviceWorkerControlRecorded": true,
+      "controlledSamples": 0
+    },
+    {
+      "target": "native",
+      "profile": "mobile4g",
+      "route": "/",
+      "browserCache": "cached",
+      "physicalReady": {
+        "samples": 3,
+        "minMs": 6964,
+        "medianMs": 7000,
+        "maxMs": 7032
+      },
+      "nativeCurrentAppliedReady": {
+        "samples": 3,
+        "minMs": 6991,
+        "medianMs": 7028,
+        "maxMs": 7061
+      },
+      "directCloudRunRequests": 0,
+      "rscRequests": 0,
+      "serviceWorkerControlRecorded": true,
+      "controlledSamples": 0
+    },
+    {
+      "target": "native",
+      "profile": "mobile4g",
+      "route": "/map",
+      "browserCache": "fresh",
+      "physicalReady": {
+        "samples": 3,
+        "minMs": 4576,
+        "medianMs": 4711,
+        "maxMs": 4942
+      },
+      "nativeCurrentAppliedReady": {
+        "samples": 3,
+        "minMs": 4594,
+        "medianMs": 4728,
+        "maxMs": 4956
+      },
+      "directCloudRunRequests": 0,
+      "rscRequests": 0,
+      "serviceWorkerControlRecorded": true,
+      "controlledSamples": 3
+    },
+    {
+      "target": "native",
+      "profile": "mobile4g",
+      "route": "/map",
+      "browserCache": "cached",
+      "physicalReady": {
+        "samples": 3,
+        "minMs": 668,
+        "medianMs": 868,
+        "maxMs": 913
+      },
+      "nativeCurrentAppliedReady": {
+        "samples": 3,
+        "minMs": 676,
+        "medianMs": 892,
+        "maxMs": 943
+      },
+      "directCloudRunRequests": 0,
+      "rscRequests": 0,
+      "serviceWorkerControlRecorded": true,
+      "controlledSamples": 3
+    }
+  ]
+}

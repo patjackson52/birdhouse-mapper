@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/lib/public-cache/Link";
 import type { Item, ItemType, CustomField } from "@/lib/types";
 import StatusBadge from "./StatusBadge";
 import { formatShortDate } from "@/lib/utils";

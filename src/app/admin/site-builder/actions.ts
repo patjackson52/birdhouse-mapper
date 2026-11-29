@@ -1,6 +1,7 @@
 'use server';
 
 import { createClient } from '@/lib/supabase/server';
+import { getEditorPuckData } from '@/lib/config/puck-preview';
 import { invalidateConfig } from '@/lib/config/server';
 import { puckDataSchema } from '@/lib/puck/schemas';
 import { sanitizePuckDataForWrite } from '@/lib/puck/sanitize-data';
@@ -28,19 +29,9 @@ async function getPropertyId(): Promise<{ propertyId: string } | { error: string
 // ---------------------------------------------------------------------------
 
 export async function getPuckData() {
-  const result = await getPropertyId();
+  const result = await getEditorPuckData();
   if ('error' in result) return result;
-
-  const supabase = createClient();
-  const { data: property, error } = await supabase
-    .from('properties')
-    .select('puck_pages, puck_root, puck_template, puck_pages_draft, puck_root_draft, puck_page_meta')
-    .eq('id', result.propertyId)
-    .single();
-
-  if (error || !property) {
-    return { error: `Failed to read puck data: ${error?.message ?? 'not found'}` };
-  }
+  const property = result.data;
 
   return {
     puckPages: property.puck_pages,

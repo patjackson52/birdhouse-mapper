@@ -1,0 +1,183 @@
+@import "leaflet/dist/leaflet.css";
+:root {
+  font:
+    16px/1.45 system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
+  color: #243b2a;
+  background: #fafbf6;
+  color-scheme: light;
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+}
+.frame {
+  width: min(75rem, 92vw);
+  margin-inline: auto;
+}
+.mast {
+  background: #253d2d;
+  color: white;
+}
+.mast-inner,
+.property-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.mast h1 {
+  font:
+    500 clamp(1.5rem, 3vw, 2rem)/1.15 Georgia,
+    serif;
+}
+.mast a {
+  color: white;
+}
+.property-heading h2,
+#detail h2 {
+  margin: 0.4rem 0 1rem;
+  font:
+    500 clamp(1.6rem, 3vw, 2.4rem)/1.1 Georgia,
+    serif;
+}
+#connection,
+#pending,
+.hint,
+#detail-summary {
+  color: #4e6351;
+}
+.workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(14rem, 1fr);
+  gap: 1.5rem;
+}
+#offline-map {
+  height: clamp(19rem, 48vh, 38rem);
+  background: #e2e8dc;
+}
+.hint {
+  font-size: 0.87rem;
+  margin: 0.4rem 0;
+}
+.items h3 {
+  margin-top: 0;
+}
+label {
+  display: block;
+  font-weight: 600;
+}
+input,
+select {
+  display: block;
+  width: 100%;
+  margin: 0.3rem 0 0.7rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid #a9b6a8;
+  border-radius: 0.25rem;
+  font: inherit;
+  background: white;
+  color: inherit;
+}
+#item-list {
+  padding: 0;
+  list-style: none;
+  max-height: 38vh;
+  overflow: auto;
+  margin: 0.4rem 0;
+}
+#item-list li + li {
+  border-top: 1px solid #dbe1d5;
+}
+#item-list button {
+  background: transparent;
+  border: 0;
+  text-align: left;
+  padding: 0.6rem 0.2rem;
+  font: inherit;
+  color: #25492e;
+  width: 100%;
+  cursor: pointer;
+}
+#item-list button[aria-current="true"] {
+  font-weight: 700;
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 3px solid #5c8465;
+  outline-offset: 2px;
+}
+.item-meta {
+  display: block;
+  font-size: 0.82rem;
+  color: #526759;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 1rem;
+}
+#detail {
+  padding: 1.3rem 0 2rem;
+  border-top: 1px solid #cfd8c9;
+  margin-top: 1rem;
+}
+#editor {
+  max-width: 40rem;
+}
+#editor button {
+  background: #31533a;
+  color: white;
+  padding: 0.65rem 1rem;
+  border: 0;
+  border-radius: 0.3rem;
+  font: 600 1rem/1.35 system-ui;
+  cursor: pointer;
+}
+.offline-pin {
+  border: 2px solid #fff;
+  display: grid;
+  place-items: center;
+  background: #507143;
+  color: #fff;
+  box-shadow: 0 1px 4px #263e2944;
+  border-radius: 50%;
+  font: 600 0.9rem/1 system-ui;
+}
+.offline-pin.planned {
+  background: #687480;
+}
+.offline-pin.damaged {
+  background: #a25e11;
+}
+@media (max-width: 680px) {
+  .workspace-grid {
+    grid-template-columns: 1fr;
+    gap: 0.8rem;
+  }
+  #offline-map {
+    height: 35vh;
+    min-height: 13rem;
+  }
+  .fields {
+    grid-template-columns: 1fr;
+  }
+  .property-heading {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    margin-bottom: 0.6rem;
+  }
+  .property-heading h2 {
+    margin-bottom: 0;
+  }
+  #pending {
+    margin: 0;
+  }
+}

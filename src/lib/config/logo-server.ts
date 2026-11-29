@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server';
+import { getPublicRenderContext } from '@/lib/public-cache/render-context';
 
 export type LogoVariant =
   | 'original.png'
@@ -22,6 +23,8 @@ const DEFAULT_ICONS: Record<LogoVariant, string> = {
  * Falls back to default icons shipped as static assets.
  */
 export function getLogoUrlServer(basePath: string | null, variant: LogoVariant): string {
+  const prepared = getPublicRenderContext()?.view;
+  if (prepared) return prepared.photoUrls[basePath ? `${basePath}/${variant}` : DEFAULT_ICONS[variant]] ?? '/public/ui/media/unavailable';
   if (!basePath) return DEFAULT_ICONS[variant] ?? DEFAULT_ICONS['original.png'];
 
   const supabase = createClient();

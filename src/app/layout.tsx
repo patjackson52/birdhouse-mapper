@@ -3,6 +3,7 @@ import Navigation from '@/components/layout/Navigation';
 import { PuckRootRenderer } from '@/components/puck/PuckRootRenderer';
 import { ConfigProvider } from '@/lib/config/client';
 import { getConfig } from '@/lib/config/server';
+import { getPuckPreview } from '@/lib/config/puck-preview';
 import { getLogoUrlServer } from '@/lib/config/logo-server';
 import { resolveTheme, themeToCssVars } from '@/lib/config/themes';
 import { UserLocationProvider } from '@/lib/location/provider';
@@ -13,6 +14,9 @@ import type { Data } from '@puckeditor/core';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { SpeedInsights } from '@vercel/speed-insights/next';
+import { getPublicRenderContext } from '@/lib/public-cache/render-context';
+import { PublicCacheProvider } from '@/lib/public-cache/client';
+import { originalUiLiveAccess } from '@/lib/public-cache/live-access';
 
 export async function generateMetadata(): Promise<Metadata> {
   const headersList = await headers();
@@ -51,21 +55,23 @@ export default async function RootLayout({
     );
   }
 
+  const publicRender = getPublicRenderContext();
+  const liveAccess = publicRender ? null : await originalUiLiveAccess();
+  if (liveAccess?.restricted && headersList.get('x-fieldmapper-public-auth') !== 'true') {
+    return <html lang="en"><body><main><p>This public page is unavailable.</p><a href="/login">Sign in</a></main></body></html>;
+  }
   const config = await getConfig();
   const theme = resolveTheme(config.theme, config.mapStyle);
   const cssVars = themeToCssVars(theme);
 
-  const supabase = createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = publicRender ? null : liveAccess ? liveAccess.user : (await createClient().auth.getUser()).data.user;
 
-  const isPreview = headersList.get('x-preview') === 'true';
-  const puckRoot = (isPreview
-    ? (config.puckRootDraft ?? config.puckRoot)
-    : config.puckRoot) as Data | null;
+  const preview = publicRender ? null : await getPuckPreview(headersList.get('x-preview') === 'true', config.propertyId);
+  const puckRoot = (preview?.puck_root_draft ?? config.puckRoot) as Data | null;
   const isAdminRoute = headersList.get('x-is-admin-route') === 'true';
 
   return (
-    <html lang="en">
+    <html lang="en" data-native-public={publicRender?.view ? publicRender.build : undefined}>
       <head>
         <style dangerouslySetInnerHTML={{ __html: `:root { ${cssVars} }` }} />
         <link rel="manifest" href="/api/manifest.json" />
@@ -86,9 +92,10 @@ export default async function RootLayout({
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
       </head>
       <body className="min-h-screen flex flex-col">
+        <PublicCacheProvider initial={publicRender?.view ?? null}>
         <ConfigProvider config={config} theme={theme}>
           <UserLocationProvider>
-            <OfflineProvider>
+            <OfflineProvider initialUserId={user?.id??null}>
               <QueryProvider>
                 {puckRoot && !isAdminRoute ? (
                   <PuckRootRenderer data={puckRoot}>
@@ -105,7 +112,8 @@ export default async function RootLayout({
             </OfflineProvider>
           </UserLocationProvider>
         </ConfigProvider>
-        <SpeedInsights />
+        </PublicCacheProvider>
+        {!publicRender?.view && <SpeedInsights />}
         <script
           dangerouslySetInnerHTML={{
             __html: `

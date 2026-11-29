@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from '@/lib/public-cache/Link';
 import type { ButtonGroupProps } from '../../types';
 import { resolveLink } from '../../fields/link-utils';
 

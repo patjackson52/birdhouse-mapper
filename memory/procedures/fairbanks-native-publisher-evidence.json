@@ -1,0 +1,175 @@
+{
+  "checkpoint": "stable-original-interface-staging-checkpoint",
+  "publicHost": "https://fairbanks-eagle-update-cache.patjackson52.workers.dev",
+  "liveWebRevision": "fairbanks-cache-00006-x5t",
+  "liveWebSource": "06fd1d8635ce9a8153d64bdfee65b49bc279cf61",
+  "liveWorkerVersion": "661268b4-bce5-461c-96b5-b1c34197d898",
+  "publicDocumentMode": "native",
+  "nativePublicationEnabled": true,
+  "installedRevision": "179",
+  "documents": 5,
+  "browserAssets": 250,
+  "mediaObjects": 35,
+  "rows": {
+    "items": 7,
+    "photos": 17,
+    "updates": 0,
+    "knowledge": 3,
+    "layers": 0
+  },
+  "hashVerification": {
+    "manifestAndBodies": 10,
+    "allDocuments": true,
+    "currentMatchesInstalled": true,
+    "sampledMedia": 3,
+    "sampledCompiledAssetTypes": [
+      "application/javascript",
+      "text/css",
+      "image/png"
+    ]
+  },
+  "hostedOriginalUiChecks": {
+    "mobile": true,
+    "desktop": true,
+    "mobileBottomSheet": true,
+    "desktopDetailPanel": true,
+    "detailPhotos": true,
+    "fullscreenEscape": true,
+    "liveLoginForm": true,
+    "pageExceptions": 0,
+    "directPublicApiRequests": 0,
+    "rscPrefetchIncludedInFirstHarness": false,
+    "correctedHarnessRscRequests": 0,
+    "listNavigationAndDeepLinkPassed": true
+  },
+  "validation": {
+    "targetedRegressionsPassed": true,
+    "applicationTypesPassed": true,
+    "edgeTypesPassed": true,
+    "nativeOfflineBrowserPassed": true,
+    "accountBoundOfflineBrowserPassed": true,
+    "publicationRuntimePassed": true,
+    "repositoryTestsPassed": 1663,
+    "repositoryFilesPassed": 244,
+    "latestRootAndEdgeTypesPassed": true
+  },
+  "remaining": [],
+  "productionDnsChanged": false,
+  "productionSupabaseChanged": false,
+  "privateValuesIncluded": false,
+  "liveWorkerSource": "d5858a9",
+  "latestHashProof": {
+    "nativeGenerationInstalled": true,
+    "revision": "179",
+    "generationTimings": {
+      "artifactsMs": 4884,
+      "captureMs": 851,
+      "renderMs": 612,
+      "totalMs": 6391
+    },
+    "manifestBodiesHashVerified": 10,
+    "documents": 5,
+    "documentsHashVerified": true,
+    "currentViewMatchesInstalledGeneration": true,
+    "mediaSampleHashesVerified": 3,
+    "immutableAssetTypesVerified": [
+      "application/javascript",
+      "text/css",
+      "image/png"
+    ],
+    "rows": {
+      "items": 7,
+      "photos": 17,
+      "updates": 0,
+      "knowledge": 3
+    },
+    "nativeDocumentServingVerified": true,
+    "providerWarmthUncontrolled": true,
+    "privateValuesPrinted": false
+  },
+  "hostedWithdrawalChecks": {
+    "withdrawalPublished": true,
+    "nativeDenied": true,
+    "cookieNeutral": true,
+    "rscNeutral": true,
+    "loginNeutral": true,
+    "restored": true
+  },
+  "hostedOfflineChecks": {
+    "preparedOnline": true,
+    "workerControlled": true,
+    "offlineCurrentRejected": true,
+    "cachedDocumentProvenance": true,
+    "offlineOriginalDetails": true,
+    "offlinePhotoDecoded": true,
+    "reconnectedCurrent": true
+  },
+  "authAndCleanupChecks": {
+    "created": true,
+    "passwordLogin": true,
+    "tokenRefresh": true,
+    "tokenFlowsNeedNoPublication": true,
+    "profileExists": true,
+    "createPublication": true,
+    "deleted": true,
+    "deletePublication": true,
+    "profileDeletePublication": true,
+    "fixtureClean": true,
+    "noUnexpectedMemberships": true,
+    "publicationRevisionAdvanced": true
+  },
+  "guardedStandingDesktopConfirmation": {
+    "method": "same-host-confirmed-SQL-ack-to-original-visible-detail-v2",
+    "samples": 1,
+    "confirmedToVisibleMs": 22613,
+    "socketEstablished": true,
+    "matchingCurrentAndCompletionNotification": true,
+    "finalVisibilityRecheckedAfterTwoFrames": true,
+    "publicationReceipt": true,
+    "fixtureClean": true,
+    "businessRetried": false,
+    "normalLatencyDistributionMeasured": false,
+    "freshAndReconnectPropagationCohortsMeasured": false
+  },
+  "deferredLimitations": [
+    "1\u20132second update target missed",
+    "mobile home revisit about7seconds",
+    "positive real layer/update/attachment matrices not inferred from zero dataset counts",
+    "provider-gated cold-write and additional network-location timing not measured"
+  ],
+  "naturalIdleNoWakeEvidence": "fairbanks-native-idle-evidence.json",
+  "finalCodeChecks": {
+    "nativeRuntimeMissingImageAndVariantRegressionsPassed": true,
+    "edgeTypesPassed": true
+  },
+  "github": {
+    "pullRequest": "https://github.com/patjackson52/birdhouse-mapper/pull/340",
+    "draft": true,
+    "merged": false,
+    "greenCIBaseline": "e495d0c2",
+    "latestChecksTrackedOnPullRequest": true
+  },
+  "historicalRevision164InternalTimingsMs": {
+    "capture": 1537,
+    "artifacts": 4998,
+    "render": 643,
+    "total": 7220
+  },
+  "installedGenerationInternalTimingsMs": {
+    "artifactsMs": 4884,
+    "captureMs": 851,
+    "renderMs": 612,
+    "totalMs": 6391
+  },
+  "internalGenerationTimingLimitations": [
+    "provider warmth uncontrolled",
+    "artifacts previously staged",
+    "not commit-to-client propagation",
+    "not map readiness"
+  ],
+  "independentClosingReviews": {
+    "sourceAndBoundedDeployedPrivacy": "no material blocker found",
+    "oneNaturalIdleEpisodeAndGuardedTimingEvidence": "passed with documented limits",
+    "furtherTuningRequested": false
+  }
+}

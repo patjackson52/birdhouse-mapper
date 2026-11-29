@@ -1,0 +1,1 @@
+{"schema": 1, "target": "update-cache", "role": "control-plane-setup-failure", "reason": "gcloud-not-on-inherited-path", "workloadRequests": 0, "sqlRequests": 0, "coldStateClaimed": false}

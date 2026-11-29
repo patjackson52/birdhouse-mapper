@@ -1,0 +1,73 @@
+{
+  "status": "verified-one-natural-idle-episode",
+  "publicHost": "https://fairbanks-eagle-update-cache.patjackson52.workers.dev",
+  "workerVersion": "661268b4-bce5-461c-96b5-b1c34197d898",
+  "webRevision": "fairbanks-cache-00006-x5t",
+  "apiRevision": "fairbanks-compat-cache-00004-25r",
+  "beforeObservedUtc": "2026-11-29T03:17:47.568Z",
+  "neonSuspendFinishedUtc": "2026-11-29T03:17:46Z",
+  "firstControlledRequestUtc": "2026-11-29T03:18:33.790Z",
+  "readsCompletedUtc": "2026-11-29T03:18:46.422Z",
+  "afterObservedUtc": "2026-11-29T03:21:10.585Z",
+  "completedZeroSampleUtc": "2026-11-29T03:19:00.000Z",
+  "checks": {
+    "beforeServicesZero": true,
+    "beforeDatabaseIdle": true,
+    "suspendFinishedBeforeReads": true,
+    "beforeProofFresh": true,
+    "afterServicesZero": true,
+    "afterDatabaseIdle": true,
+    "sameSuspension": true,
+    "noNewInstanceStarts": true,
+    "noNewDatabaseStarts": true,
+    "noPositiveRequestIntervalsAfterReadsStarted": true,
+    "sampleAfterReadCompletion": true,
+    "allLatestGaugesZero": true,
+    "allFourReadsPassed": true,
+    "directApiAndRscZero": true
+  },
+  "observations": [
+    {
+      "route": "/",
+      "browserCache": "fresh",
+      "physicalReadyMs": 1496,
+      "currentAppliedReadyMs": 1521,
+      "markers": 0,
+      "tileCoverageOf9": 0,
+      "serviceWorkerControlled": false
+    },
+    {
+      "route": "/",
+      "browserCache": "cached",
+      "physicalReadyMs": 864,
+      "currentAppliedReadyMs": 892,
+      "markers": 0,
+      "tileCoverageOf9": 0,
+      "serviceWorkerControlled": true
+    },
+    {
+      "route": "/map",
+      "browserCache": "fresh",
+      "physicalReadyMs": 1576,
+      "currentAppliedReadyMs": 1590,
+      "markers": 7,
+      "tileCoverageOf9": 6,
+      "serviceWorkerControlled": false
+    },
+    {
+      "route": "/map",
+      "browserCache": "cached",
+      "physicalReadyMs": 433,
+      "currentAppliedReadyMs": 446,
+      "markers": 7,
+      "tileCoverageOf9": 9,
+      "serviceWorkerControlled": true
+    }
+  ],
+  "locations": 1,
+  "independentColdTrials": 1,
+  "forcedSuspendOrScaleDown": false,
+  "databaseOrApplicationWorkloadProbeUsed": false,
+  "productionChanged": false,
+  "privateValuesIncluded": false
+}

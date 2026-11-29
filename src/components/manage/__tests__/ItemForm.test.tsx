@@ -112,7 +112,9 @@ vi.mock('@/lib/offline/provider', () => ({
     getEntityTypes: vi.fn().mockResolvedValue(mockEntityTypes),
     getCustomFields: vi.fn().mockResolvedValue([]),
     insertItem: vi.fn().mockResolvedValue({ item: { id: 'test-id' }, mutationId: 'mut-id' }),
+    triggerSync:vi.fn(),
     db: {
+      transaction:vi.fn(async(_mode:string,_tables:unknown,_work:()=>Promise<unknown>)=>_work()),
       properties: {
         get: vi.fn().mockResolvedValue({ org_id: 'org-1' }),
       },

@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "lib": ["ES2022", "DOM", "DOM.Iterable"], "types": [], "baseUrl": "../..", "paths": {"@/*": ["src/*"]} },
+  "include": ["src/map.mts", "src/intent.mts", "src/live.mts", "offline/client.mts"]
+}

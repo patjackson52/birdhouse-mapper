@@ -122,43 +122,50 @@ export default function ItemForm() {
         }
       }
 
-      const { item, mutationId } = await offlineStore.insertItem({
-        name,
-        description: description || null,
-        latitude,
-        longitude,
-        item_type_id: selectedTypeId,
-        custom_field_values: cfValues,
-        status,
-        org_id: orgId,
-        property_id: propertyId,
-      });
-
-      // Store photos as blobs for offline sync
-      for (let i = 0; i < photos.length; i++) {
-        const file = photos[i];
-        await storePhotoBlob(offlineStore.db, {
-          mutation_id: mutationId,
-          blob: file,
-          filename: `${item.id}/${Date.now()}_${i}.jpg`,
-          item_id: item.id,
-          update_id: null,
-          is_primary: i === 0,
-        });
-      }
-
-      // Save entity associations via mutation queue
-      const allEntityIds = Object.values(selectedEntityIds).flat();
-      for (const entityId of allEntityIds) {
-        await enqueueMutation(offlineStore.db, {
-          table: 'item_entities',
-          operation: 'insert',
-          record_id: crypto.randomUUID(),
-          payload: { item_id: item.id, entity_id: entityId },
+      // Publish the parent, associations and photo blobs as one local commit.
+      // Other tabs cannot claim the mutation before all selected bytes exist.
+      await offlineStore.db.transaction('rw',
+        [offlineStore.db.items,offlineStore.db.item_updates,offlineStore.db.mutation_queue,
+         offlineStore.db.photo_blobs,offlineStore.db.photos],async()=>{
+        const { item, mutationId } = await offlineStore.insertItem({
+          name,
+          description: description || null,
+          latitude,
+          longitude,
+          item_type_id: selectedTypeId,
+          custom_field_values: cfValues,
+          status,
           org_id: orgId,
           property_id: propertyId,
         });
-      }
+
+        // Store photos as blobs for offline sync
+        for (let i = 0; i < photos.length; i++) {
+          const file = photos[i];
+          await storePhotoBlob(offlineStore.db, {
+            mutation_id: mutationId,
+            blob: file,
+            filename: `${item.id}/${Date.now()}_${i}.jpg`,
+            item_id: item.id,
+            update_id: null,
+            is_primary: i === 0,
+          });
+        }
+
+        // Save entity associations via mutation queue
+        const allEntityIds = Object.values(selectedEntityIds).flat();
+        for (const entityId of allEntityIds) {
+          await enqueueMutation(offlineStore.db, {
+            table: 'item_entities',
+            operation: 'insert',
+            record_id: crypto.randomUUID(),
+            payload: { item_id: item.id, entity_id: entityId },
+            org_id: orgId,
+            property_id: propertyId,
+          });
+        }
+      });
+      void offlineStore.triggerSync();
 
       router.push('/manage');
       router.refresh();

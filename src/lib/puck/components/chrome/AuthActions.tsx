@@ -5,15 +5,18 @@ import Link from 'next/link';
 import { createClient } from '@/lib/supabase/client';
 import { AvatarMenu } from '@/components/layout/AvatarMenu';
 import { NotificationBell } from '@/components/communications/NotificationBell';
+import { usePublicCache } from '@/lib/public-cache/client';
 
 interface AuthActionsProps {
   linkColor?: string;
 }
 
 export function AuthActions({ linkColor }: AuthActionsProps) {
+  const prepared = usePublicCache().prepared;
   const [userEmail, setUserEmail] = useState<string | null>(null);
 
   useEffect(() => {
+    if (prepared) { setUserEmail(null); return; }
     const supabase = createClient();
 
     // Check current session
@@ -29,7 +32,7 @@ export function AuthActions({ linkColor }: AuthActionsProps) {
     });
 
     return () => subscription.unsubscribe();
-  }, []);
+  }, [prepared]);
 
   if (!userEmail) return null;
 

@@ -138,21 +138,78 @@ describe('Sync Engine — Inbound (syncPropertyData)', () => {
     vi.clearAllMocks();
   });
 
-  function makeMockSupabase(responses: Record<string, { data: unknown[] | null; error: unknown }>) {
+  type QueryResult = { data: unknown[] | null; error: unknown };
+  function makeMockSupabase(
+    responses: Record<string, QueryResult>,
+    beforeRead?: (table: string, columns: string) => Promise<void>,
+  ) {
     return {
-      from: (table: string) => {
-        const resp = responses[table] ?? { data: [], error: null };
-        const chain: Record<string, any> = {};
-        chain.select = () => chain;
-        chain.eq = () => chain;
-        chain.gte = () => chain;
-        chain.then = (resolve: (v: any) => void) => Promise.resolve(resp).then(resolve);
-        chain.catch = (reject: (e: any) => void) => Promise.resolve(resp).catch(reject);
-        return chain;
-      },
-      auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: 'user-1' } } }) },
+      from: (table: string) => ({
+        select: (columns: string) => {
+          const chain = {
+            eq: () => chain,
+            gte: () => chain,
+            then: (resolve: (value: QueryResult) => void, reject: (reason: unknown) => void) =>
+              Promise.resolve(beforeRead?.(table, columns))
+                .then(() => responses[table] ?? { data: [], error: null })
+                .then(resolve, reject),
+          };
+          return chain;
+        },
+      }),
     } as unknown as Parameters<typeof syncPropertyData>[1];
   }
+
+  it('runs up to four tables, refills a free slot, and waits for every table before resolving conflicts', async () => {
+    const firstTables = ['items', 'item_types', 'custom_fields', 'item_updates'];
+    const gates = new Map(firstTables.map(table => [table, Promise.withResolvers<void>()]));
+    const started: string[] = [];
+    const active = new Set<string>();
+    let peak = 0;
+    db.sync_metadata.hook('creating', (_id, row) => { active.delete(row.table_name); });
+    const readConflicts = vi.spyOn(db.mutation_queue, 'where');
+    const items = db.table('items');
+    await items.bulkPut([
+      { id: 'local-insert', property_id: 'prop-1', _synced_at: '' },
+      { id: 'deleted-on-server', property_id: 'prop-1', _synced_at: '2020-01-01' },
+      { id: 'other-property', property_id: 'prop-2', _synced_at: '2020-01-01' },
+    ]);
+    await enqueueMutation(db, {
+      table: 'items', operation: 'update', record_id: 'server-item',
+      payload: { name: 'Pending name' }, org_id: 'org-1', property_id: 'prop-1',
+    });
+    const supabase = makeMockSupabase({
+      items: { data: [{ id: 'server-item', property_id: 'prop-1', updated_at: '2100-01-01' }], error: null },
+    }, async (table, columns) => {
+      if (columns === 'id') return;
+      started.push(table);
+      active.add(table);
+      peak = Math.max(peak, active.size);
+      await gates.get(table)?.promise;
+    });
+
+    const sync = syncPropertyData(db, supabase, 'prop-1', 'org-1');
+    try {
+      await vi.waitFor(() => expect(started).toHaveLength(4));
+      expect(new Set(started)).toEqual(new Set(firstTables));
+      // Keep three workers busy; the fourth must process the entire remaining queue.
+      gates.get('item_types')!.resolve();
+      await vi.waitFor(async () => expect(await db.sync_metadata.count()).toBe(11));
+      expect(started).toHaveLength(14);
+      expect(peak).toBe(4);
+      expect(readConflicts).not.toHaveBeenCalled();
+      expect(await db.mutation_queue.count()).toBe(1);
+    } finally {
+      gates.forEach(gate => gate.resolve());
+      await sync;
+    }
+    expect(await db.sync_metadata.count()).toBe(14);
+    expect(readConflicts).toHaveBeenCalledWith('status');
+    expect(await db.mutation_queue.count()).toBe(0);
+    expect(await items.get('local-insert')).toBeDefined();
+    expect(await items.get('deleted-on-server')).toBeUndefined();
+    expect(await items.get('other-property')).toBeDefined();
+  });
 
   it('syncs update_types without timestamp filter (no created_at column)', async () => {
     const queryCalls: { table: string; method: string; args: any[] }[] = [];
@@ -232,7 +289,41 @@ describe('Sync Engine — Inbound (syncPropertyData)', () => {
     expect(stored[0]._synced_at).toBeTruthy();
   });
 
+  it('settles in-flight table writes before propagating an unexpected failure', async () => {
+    const initialReads = Promise.withResolvers<void>();
+    const releasePeers = Promise.withResolvers<void>();
+    const failure = new Error('disconnected database');
+    const started: string[] = [];
+    const readConflicts = vi.spyOn(db.mutation_queue, 'where');
+    const supabase = makeMockSupabase({}, async (table, columns) => {
+      if (columns === 'id') return;
+      started.push(table);
+      if (started.length === 4) initialReads.resolve();
+      await initialReads.promise;
+      if (table === 'items') throw failure;
+      await releasePeers.promise;
+    });
+    let settled = false;
+    const outcome = syncPropertyData(db, supabase, 'prop-1', 'org-1')
+      .catch(reason => reason).finally(() => { settled = true; });
+    try {
+      await vi.waitFor(() => expect(started).toHaveLength(4));
+      expect(settled).toBe(false);
+    } finally {
+      initialReads.resolve();
+      releasePeers.resolve();
+    }
+    expect(await outcome).toBe(failure);
+    expect(started).toHaveLength(4);
+    expect(await db.sync_metadata.count()).toBe(3);
+    expect(readConflicts).not.toHaveBeenCalled();
+  });
+
   it('records error status when sync fails for a table', async () => {
+    await db.sync_metadata.put({
+      id: 'prop-1:update_types', property_id: 'prop-1', table_name: 'update_types',
+      last_synced_at: '2025-01-01', record_count: 2, status: 'fresh',
+    });
     const supabase = makeMockSupabase({
       update_types: { data: null, error: { message: 'relation does not exist' } },
     });
@@ -241,6 +332,8 @@ describe('Sync Engine — Inbound (syncPropertyData)', () => {
 
     const meta = await db.sync_metadata.get('prop-1:update_types');
     expect(meta?.status).toBe('error');
-    expect(meta?.last_synced_at).toBe('');
+    expect(meta?.last_synced_at).toBe('2025-01-01');
+    expect(meta?.record_count).toBe(2);
+    expect((await db.sync_metadata.get('prop-1:org_memberships'))?.status).toBe('fresh');
   });
 });

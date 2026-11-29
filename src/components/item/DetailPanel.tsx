@@ -9,9 +9,10 @@ import MultiSnapBottomSheet, { type SheetState } from '@/components/ui/MultiSnap
 import { formatDate } from '@/lib/utils';
 import { useEffect, useState } from 'react';
 import { getOfflineDb } from '@/lib/offline/db';
+import { usePublicCache } from '@/lib/public-cache/client';
 import { useUserLocation } from '@/lib/location/provider';
 import { getDistanceToItem, formatDistance } from '@/lib/location/utils';
-import Link from 'next/link';
+import Link from '@/lib/public-cache/Link';
 import { useParams, useRouter } from 'next/navigation';
 import PhotoViewer from '@/components/ui/PhotoViewer';
 import LayoutRendererDispatch from '@/components/layout/LayoutRendererDispatch';
@@ -59,6 +60,8 @@ interface DetailPanelProps {
 }
 
 export default function DetailPanel({ item, onClose, isAuthenticated, canEditItem, canAddUpdate, onSheetStateChange }: DetailPanelProps) {
+  const prepared = usePublicCache();
+  const actorDb = getOfflineDb();
   const [isMobile, setIsMobile] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [itemPropertySlug, setItemPropertySlug] = useState<string | null>(null);
@@ -79,6 +82,7 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
   }, []);
 
   useEffect(() => {
+    if (prepared.prepared) { setCurrentUserId(null); return; }
     let cancelled = false;
     (async () => {
       try {
@@ -92,7 +96,7 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [prepared.prepared]);
 
   useEffect(() => {
     if (!item) {
@@ -104,6 +108,7 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
   // (e.g. UpcomingMaintenanceBlock) can build property-scoped URLs even on
   // routes without a [slug] segment (e.g. /map on the default org).
   useEffect(() => {
+    if (prepared.prepared) { setItemPropertySlug(prepared.view?.property.slug ?? null); return; }
     const propertyId = item?.property_id;
     if (!propertyId) {
       setItemPropertySlug(null);
@@ -112,7 +117,7 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
     let cancelled = false;
     (async () => {
       try {
-        const property = await getOfflineDb().properties.get(propertyId);
+        const property = await actorDb.properties.get(propertyId);
         if (!cancelled) setItemPropertySlug(property?.slug ?? null);
       } catch {
         if (!cancelled) setItemPropertySlug(null);
@@ -121,7 +126,7 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
     return () => {
       cancelled = true;
     };
-  }, [item?.property_id]);
+  }, [item?.property_id, prepared.view?.property.slug]);
 
   const { position } = useUserLocation();
 
@@ -160,7 +165,7 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
     // marker click or sync reconciliation) don't repopulate the stale row.
     // If this fails, the sync reconciliation pass will eventually clean it up.
     try {
-      await getOfflineDb().item_updates.delete(updateId);
+      await actorDb.item_updates.delete(updateId);
     } catch {
       // best-effort; no action needed
     }

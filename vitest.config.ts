@@ -13,7 +13,7 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/__tests__/setup.ts', 'fake-indexeddb/auto'],
-    exclude: ['**/node_modules/**', '**/.worktrees/**', '**/dist/**', '**/e2e/**'],
+    exclude: ['**/node_modules/**', '**/.worktrees/**', '**/dist/**', '**/e2e/**', 'deploy/**/*.test.mjs'],
   },
   resolve: {
     alias: {

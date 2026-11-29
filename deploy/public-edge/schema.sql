@@ -1,0 +1,10 @@
+CREATE TABLE IF NOT EXISTS publication (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  epoch INTEGER NOT NULL DEFAULT 0,
+  captured_ms INTEGER NOT NULL DEFAULT 0,
+  expires_ms INTEGER NOT NULL DEFAULT 0,
+  snapshot TEXT,
+  warm_after_ms INTEGER NOT NULL DEFAULT 0
+);
+INSERT OR IGNORE INTO publication(id) VALUES(1);
+CREATE TABLE IF NOT EXISTS pending_writes (nonce TEXT PRIMARY KEY);

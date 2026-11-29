@@ -1,36 +1,43 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import type { Photo } from '@/lib/types';
 import { getPhotoUrl } from '@/lib/photos';
+import { usePublicCache } from '@/lib/public-cache/client';
 
 interface PhotoViewerProps {
   photos: Photo[];
 }
 
 export default function PhotoViewer({ photos }: PhotoViewerProps) {
+  const prepared = usePublicCache();
   const sorted = [...photos].sort((a, b) => {
     if (a.is_primary !== b.is_primary) return a.is_primary ? -1 : 1;
     return new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
   });
 
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const [requestedIndex, setCurrentIndex] = useState(0);
   const [imgError, setImgError] = useState(false);
   const touchStartX = useRef(0);
   const touchStartY = useRef(0);
 
-  if (sorted.length === 0) return null;
-
+  // A live publication can remove the selected photo while the sheet stays
+  // open. Clamp before rendering so the unchanged carousel never dereferences
+  // a removed row or carries an old image error into its replacement.
+  const currentIndex = Math.min(requestedIndex, Math.max(0, sorted.length - 1));
   const current = sorted[currentIndex];
+  const imageUrl = current ? getPhotoUrl(current.storage_path) : '';
+  useEffect(() => setImgError(false), [current?.id, imageUrl, prepared.view?.revision]);
+  if (!current) return null;
   const hasMultiple = sorted.length > 1;
 
   function goPrev() {
-    setCurrentIndex((i) => Math.max(0, i - 1));
+    setCurrentIndex((i) => Math.max(0, Math.min(i, sorted.length - 1) - 1));
     setImgError(false);
   }
 
   function goNext() {
-    setCurrentIndex((i) => Math.min(sorted.length - 1, i + 1));
+    setCurrentIndex((i) => Math.min(sorted.length - 1, Math.min(i, sorted.length - 1) + 1));
     setImgError(false);
   }
 
@@ -61,7 +68,7 @@ export default function PhotoViewer({ photos }: PhotoViewerProps) {
           </div>
         ) : (
           <img
-            src={getPhotoUrl(current.storage_path)}
+            src={imageUrl}
             alt={current.caption || 'Item photo'}
             className="w-full h-full object-cover"
             onError={() => setImgError(true)}

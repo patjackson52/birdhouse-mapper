@@ -1,0 +1,43 @@
+{
+  "checkedAt": "2026-11-28T23:24:07.283Z",
+  "workerVersion": "94ea347b-3cc2-452b-b148-6fa59c8eec96",
+  "mode": "original-origin-backed",
+  "sourceCommit": "6fd126b8",
+  "checks": [
+    {
+      "viewport": "mobile-393x851",
+      "mapStatus": 200,
+      "markers": 7,
+      "originalMobileBottomSheet": true,
+      "loadedDetailPhotos": true,
+      "fullscreenAndEscape": true,
+      "originalNextHome": true,
+      "alternateFullSiteLink": false,
+      "alternateFullMapLink": false,
+      "loginDocumentStatus": 200,
+      "pageErrors": 0
+    },
+    {
+      "viewport": "desktop-1440x1000",
+      "mapStatus": 200,
+      "markers": 7,
+      "loadedDetailPhotos": true,
+      "fullscreenAndEscape": true,
+      "originalNextHome": true,
+      "alternateFullSiteLink": false,
+      "alternateFullMapLink": false,
+      "loginDocumentStatus": 200,
+      "pageErrors": 0
+    }
+  ],
+  "configCheck": {
+    "defaultPropertyMatchesMigration": true,
+    "customMapNonNull": false,
+    "publishedPageCount": 3
+  },
+  "anonymousCaptureDiagnosticsMs": [1272, 1198, 1272],
+  "providerWarmthControlled": false,
+  "persistentDependencySqlApplied": false,
+  "fullPreparedCacheVerified": false,
+  "productionDnsChanged": false
+}

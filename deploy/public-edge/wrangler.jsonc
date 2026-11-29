@@ -1,0 +1,40 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fairbanks-eagle-update-cache",
+  "main": "src/entry.ts",
+  "compatibility_date": "2026-11-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "build": { "command": "npm run build" },
+  "assets": {
+    "directory": "dist/static",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+  },
+  "vars": {
+    "PUBLIC_DOCUMENT_MODE": "native",
+    "NATIVE_PUBLICATION_ENABLED": "true",
+    "PUBLICATION_TESTS_ENABLED": "false",
+    "PUBLIC_HOST": "fairbanks-eagle-update-cache.patjackson52.workers.dev",
+    "COMPAT_API_URL": "https://fairbanks-compat-cache-89400879355.us-east1.run.app",
+    "CLOUD_RUN_ORIGIN": "https://fairbanks-cache-89400879355.us-east1.run.app",
+  },
+  "secrets": {
+    "required": [
+      "PUBLIC_ANON_KEY",
+      "EDGE_DATABASE_URL",
+      "EDGE_FENCE_SECRET",
+      "PAGES_ORIGIN_SECRET",
+    ],
+  },
+  "durable_objects": {"bindings": [
+    {"name":"DIRECTORY","class_name":"SiteDirectory"},
+    {"name":"PROPERTIES","class_name":"PropertyPublication"}
+  ]},
+  "migrations": [{"tag":"v1-publication","new_sqlite_classes":["SiteDirectory","PropertyPublication"]}],
+  "r2_buckets": [
+    { "binding": "MEDIA", "bucket_name": "fairbanks-edge-update-cache-media" },
+  ],
+}

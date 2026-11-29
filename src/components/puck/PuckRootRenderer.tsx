@@ -3,6 +3,7 @@
 import { Render } from '@puckeditor/core';
 import { chromeConfig } from '@/lib/puck/chrome-config';
 import type { Data } from '@puckeditor/core';
+import { usePublicCache } from '@/lib/public-cache/client';
 
 interface PuckRootRendererProps {
   data: Data | null;
@@ -12,6 +13,8 @@ interface PuckRootRendererProps {
 const headerTypes = new Set(['HeaderBar', 'NavBar', 'AnnouncementBar']);
 
 export function PuckRootRenderer({ data, children }: PuckRootRendererProps) {
+  const prepared = usePublicCache();
+  if (prepared.prepared) data = prepared.view?.config.puckRoot as Data | null;
   if (!data) return <>{children}</>;
 
   const headerComponents = data.content.filter((c) => headerTypes.has(c.type));

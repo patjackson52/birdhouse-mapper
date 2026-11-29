@@ -1,5 +1,5 @@
 'use client';
-import Link from 'next/link';
+import Link from '@/lib/public-cache/Link';
 import { usePathname } from 'next/navigation';
 import { useConfig } from '@/lib/config/client';
 import { useState } from 'react';

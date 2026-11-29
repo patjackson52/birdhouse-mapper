@@ -8,6 +8,7 @@ import { track } from '@/lib/telemetry/track';
 import { getOfflineDb } from '@/lib/offline/db';
 
 export function DeleteToastHost() {
+  const actorDb = getOfflineDb();
   const pending = useDeleteStore((s) => s.pending);
   const clearPending = useDeleteStore((s) => s.clearPending);
   const unmarkHidden = useDeleteStore((s) => s.unmarkHidden);
@@ -29,7 +30,7 @@ export function DeleteToastHost() {
           // row later. Cast at the boundary since `Cached<ItemUpdate>` requires
           // _synced_at which the saved row already has when it came from the
           // offline cache.
-          await getOfflineDb().item_updates.put(pending.update as never);
+          await actorDb.item_updates.put(pending.update as never);
         } catch {
           // best-effort
         }

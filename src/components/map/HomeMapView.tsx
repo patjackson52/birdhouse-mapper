@@ -1,9 +1,10 @@
 "use client";
 
+import { OFFLINE_PROPERTY_COLUMNS } from '@/lib/offline/types';
 import { Suspense, useEffect, useState, useRef } from "react";
 import dynamic from "next/dynamic";
-import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import Link from "@/lib/public-cache/Link";
+import { useSearchParams, useRouter } from "next/navigation";
 import type {
   Item,
   ItemWithDetails,
@@ -34,7 +35,10 @@ import { clipLayerToBoundary, filterItemsByBoundary } from "@/lib/geo/spatial";
 import type { GeoLayerSummary, GeoLayerProperty } from "@/lib/geo/types";
 import type { FeatureCollection } from "geojson";
 import type { SheetState } from "@/components/ui/MultiSnapBottomSheet";
+import { watchPublicProperty } from '@/lib/offline/publication-watch';
 import { mark } from '@/lib/perf/marks';
+import { usePublicCache } from '@/lib/public-cache/client';
+import { loadPublicGeometry } from '@/lib/public-cache/geometry';
 
 function runWhenIdle(fn: () => void, timeoutMs = 2000): void {
   if (typeof window === 'undefined') return;
@@ -70,6 +74,7 @@ export function HomeMapView() {
 }
 
 function HomeMapViewContent() {
+  const prepared = usePublicCache();
   const [items, setItems] = useState<Item[]>([]);
   const [itemTypes, setItemTypes] = useState<ItemType[]>([]);
   const [customFields, setCustomFields] = useState<CustomField[]>([]);
@@ -80,6 +85,8 @@ function HomeMapViewContent() {
   const { permissions } = usePermissions();
   const [loading, setLoading] = useState(true);
   const searchParams = useSearchParams();
+  const router=useRouter();
+  const [geometryRevision,setGeometryRevision]=useState(0);
   const deepLinkedRef = useRef(false);
   const config = useConfig();
   const { controls: mapControls } = config.mapDisplayConfig;
@@ -97,6 +104,32 @@ function HomeMapViewContent() {
 
   mark('ttrc:hydrate-start');
 
+  useEffect(()=>{
+    if(prepared.prepared)return;
+    if(!propertyId)return;
+    let disposed=false,running=false,queued=false;
+    async function revalidate(){
+      if(running){queued=true;return;}running=true;
+      try{do{
+        queued=false;const property=await offlineStore.db.properties.get(propertyId!);
+        if(!property||disposed)return;
+        await offlineStore.syncProperty(property.id,property.org_id);
+        if(disposed)return;
+        const [freshItems,freshTypes,freshFields]=await Promise.all([
+          offlineStore.getItems(property.id),offlineStore.getItemTypes(property.org_id),offlineStore.getCustomFields(property.org_id)]);
+        if(disposed)return;
+        setItems(freshItems);setItemTypes(freshTypes);setCustomFields(freshFields);
+        setSelectedItem(current=>{if(!current)return null;const canonical=freshItems.find(item=>item.id===current.id);return canonical?{...current,...canonical}:null;});
+      }while(queued&&!disposed);}finally{running=false;}
+    }
+    const stop=watchPublicProperty(propertyId,notice=>{
+      // Public versions only invalidate. Every private row still comes from
+      // the verified account's RLS sync, which retains pending local changes.
+      void revalidate();setGeometryRevision(value=>value+1);router.refresh();
+    });
+    return()=>{disposed=true;stop();};
+  },[propertyId,offlineStore.db]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Safety net: if loading work hangs (e.g. IDB versionchange upgrade blocked
   // by another connection — Dexie's db.open() can wait indefinitely with no
   // throw), force the spinner off after 8s so the user isn't stuck. The map
@@ -110,6 +143,16 @@ function HomeMapViewContent() {
   useEffect(() => {
     async function fetchData() {
       if (!propertyId) { setLoading(false); return; }
+      if (prepared.prepared) {
+        const view = prepared.view;
+        setItems(view?.rows.items.filter(item => item.status !== 'removed') ?? []);
+        setItemTypes(view?.rows.item_types ?? []);
+        setCustomFields(view?.rows.custom_fields ?? []);
+        setOrgId(view?.property.org_id ?? null);
+        setAllowPublicContributions(view?.allowPublicContributions ?? false);
+        setIsAuthenticated(false); setLoading(false); mark('ttrc:idb-resolved');
+        return;
+      }
 
       try {
         // Resolve orgId from the properties table in IndexedDB
@@ -119,10 +162,11 @@ function HomeMapViewContent() {
         // If no property in IndexedDB yet and we're online, sync first to bootstrap
         if (!property && offlineStore.isOnline) {
           try {
-            const { createClient } = await import("@/lib/supabase/client");
-            const supabase = createClient();
+            const { accountClient } = await import("@/lib/offline/account-client");
+            const supabase = await accountClient(offlineStore.db);
+            if (!supabase) throw new Error("Offline account changed");
             // Get the property from Supabase to find resolvedOrgId
-            const { data: propData } = await supabase.from('properties').select('*').eq('id', propertyId).single();
+            const { data: propData } = await supabase.from('properties').select(OFFLINE_PROPERTY_COLUMNS).eq('id', propertyId).single();
             if (propData) {
               await offlineStore.db.properties.put({ ...propData, _synced_at: new Date().toISOString() });
               await offlineStore.syncProperty(propertyId, propData.org_id);
@@ -217,11 +261,26 @@ function HomeMapViewContent() {
     }
 
     fetchData();
-  }, [propertyId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [propertyId, prepared.view?.revision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fetch geo layers for this property
   useEffect(() => {
     if (!propertyId) return;
+    if (prepared.prepared) {
+      const geometry = prepared.view?.geometry;
+      setGeoLayers(geometry?.layers ?? []);
+      setVisibleGeoLayerIds(new Set(geometry?.assignments.filter(a => a.visible_default).map(a => a.geo_layer_id) ?? []));
+      setGeoLayerData(new Map()); setBoundaryGeoJSON(null);
+      let cancelled = false;
+      if (geometry?.body) void loadPublicGeometry(geometry.body).then(data => {
+        if (cancelled) return;
+        setGeoLayerData(data);
+        const boundary = geometry.layers.find(layer => layer.is_property_boundary);
+        setBoundaryGeoJSON(boundary ? data.get(boundary.id) ?? null : null);
+        mark('ttrc:geolayers-resolved');
+      }).catch(() => { /* Keep markers usable; unavailable layers grant no authority. */ });
+      return () => { cancelled = true; };
+    }
     const offlineDb = offlineStore.db;
 
     getPropertyGeoLayersPublic(propertyId).then(async (result) => {
@@ -322,12 +381,12 @@ function HomeMapViewContent() {
         }
       }
     });
-  }, [propertyId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [propertyId, geometryRevision, prepared.view?.geometry.body]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-open detail panel when navigating with ?item=id
   useEffect(() => {
     if (loading || deepLinkedRef.current) return;
-    const itemId = searchParams.get("item");
+    const itemId = searchParams.get("item") ?? (prepared.prepared ? new URLSearchParams(window.location.search).get('item') : null);
     if (!itemId) return;
     const item = items.find((i) => i.id === itemId);
     if (item) {
@@ -352,6 +411,11 @@ function HomeMapViewContent() {
   }
 
   async function loadLayerCacheFirst(layerId: string) {
+    if (prepared.prepared) {
+      const body = prepared.view?.geometry.body;
+      if (body) { const data = await loadPublicGeometry(body); setGeoLayerData(data); }
+      return;
+    }
     const offlineDb = offlineStore.db;
     // 1. Cache read — render immediately if present.
     const cached = await getCachedLayer(offlineDb, layerId);
@@ -383,6 +447,7 @@ function HomeMapViewContent() {
   }
 
   async function handleMarkerClick(item: Item) {
+    if (prepared.prepared && !prepared.view?.canViewDetails) return;
     // Fetch fresh item data from offline store (state may be stale after editing)
     const freshItem = await offlineStore.getItem(item.id);
     const currentItem = freshItem || item;
@@ -403,7 +468,9 @@ function HomeMapViewContent() {
       new Set(updates.map((u) => u.created_by).filter((x): x is string => Boolean(x))),
     );
     let authorCards: Map<string, AuthorCard> = new Map();
-    if (userIds.length > 0 && typeof navigator !== "undefined" && navigator.onLine) {
+    if (prepared.prepared) {
+      authorCards = new Map(prepared.view?.authorCards.map(card => [card.id, card]) ?? []);
+    } else if (userIds.length > 0 && typeof navigator !== "undefined" && navigator.onLine) {
       try {
         const supabase = createClient();
         authorCards = await getAuthorCards(supabase as any, orgId, userIds);
@@ -462,8 +529,8 @@ function HomeMapViewContent() {
       ).size,
     };
 
-    const itemType = itemTypes.find((t) => t.id === currentItem.item_type_id);
-    const fields = customFields.filter(
+    const itemType = (prepared.view?.rows.item_types ?? itemTypes).find((t) => t.id === currentItem.item_type_id);
+    const fields = (prepared.view?.rows.custom_fields ?? customFields).filter(
       (f) => f.item_type_id === currentItem.item_type_id,
     );
 
@@ -477,6 +544,16 @@ function HomeMapViewContent() {
       stats,
     } as any);
   }
+
+  useEffect(() => {
+    if (!prepared.prepared || !selectedItem) return;
+    if (!prepared.view?.canViewDetails || !prepared.view.canViewMap) { setSelectedItem(null); return; }
+    const current = prepared.view?.rows.items.find(item => item.id === selectedItem.id && item.status !== 'removed');
+    if (current) void handleMarkerClick(current);
+    else setSelectedItem(null);
+  }, [prepared.view?.revision]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (prepared.prepared && !prepared.view?.canViewMap) return <div className="p-6" role="status">This map is no longer publicly available.</div>;
 
   if (loading) {
     return (

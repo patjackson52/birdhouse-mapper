@@ -1,0 +1,7 @@
+name = "fairbanks-eagle-staging"
+pages_build_output_dir = "./site"
+compatibility_date = "2026-11-27"
+
+[vars]
+PUBLIC_HOSTS = "fairbanks-eagle-staging.pages.dev"
+CLOUD_RUN_ORIGIN = "https://fairbanks-stage-89400879355.us-east1.run.app"

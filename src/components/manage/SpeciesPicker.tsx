@@ -47,6 +47,7 @@ export default function SpeciesPicker({
   lat,
   lng,
 }: SpeciesPickerProps) {
+  const actorDb = getOfflineDb();
   const { isOnline } = useNetworkStatus();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [selectedEntities, setSelectedEntities] = useState<PillEntity[]>([]);
@@ -176,7 +177,7 @@ export default function SpeciesPicker({
         }
       } else {
         // Offline: local write + enqueue mutation.
-        const db = getOfflineDb();
+        const db = actorDb;
         for (const card of plan.newTaxa) {
           const id = crypto.randomUUID();
           const externalId = String(card.id);
