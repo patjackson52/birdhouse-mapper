@@ -66,6 +66,44 @@ test('write remains fenced until full upstream completion; failed acquisition ne
   events.length=0;failBegin=true;
   assert.equal(await invoke(),503);assert.deepEqual(events,['begin']);
 });
+
+test('a fenced response cannot finish or redirect before durable end acknowledgement', async t => {
+  const {default:http,createServer,request}=await import('node:http');
+  const {once}=await import('node:events');
+  const {setImmediate:tick}=await import('node:timers/promises');
+  let active;
+  const handler=(req,res)=>{req.resume();const headers={'content-length':String(Buffer.byteLength(active.body))};
+    if(active.status===302)headers.location=env.STAGING_SITE_URL+'/';res.writeHead(active.status,headers);res.end(active.body);};
+  const backend=createServer(handler).listen(0,'127.0.0.1');await once(backend,'listening');
+  const fenced=makeGatewayConfig({...env,PUBLIC_EDGE_FENCE_URL:env.STAGING_SITE_URL+'/_edge/fence',PUBLIC_EDGE_FENCE_SECRET:'x'.repeat(32)});
+  const gateway=createGateway(fenced).listen(0,'127.0.0.1');await once(gateway,'listening');
+  t.after(()=>{gateway.closeAllConnections();gateway.close();backend.closeAllConnections();backend.close();});
+  for(const scenario of [
+    {method:'POST',path:'/auth/v1/signup',status:200,body:'{}'},
+    {method:'DELETE',path:'/rest/v1/items',status:204,body:''},
+    {method:'GET',path:'/auth/v1/callback?code=fixture',status:302,body:''},
+  ]){
+    active=scenario;let releaseEnd,started,complete=false,headersReceived=false;
+    const endStarted=new Promise(resolve=>{started=resolve;});
+    const endGate=new Promise(resolve=>{releaseEnd=resolve;});
+    t.mock.method(http,'request',(options,callback)=>request({...options,port:backend.address().port},callback));
+    t.mock.method(globalThis,'fetch',async(_url,init)=>{if(init.headers['x-fence-action']==='end'){started();await endGate;}return new Response(null,{status:204});});
+    const finished=new Promise((resolve,reject)=>{
+      const client=request({hostname:'127.0.0.1',port:gateway.address().port,path:scenario.path,method:scenario.method,agent:false,
+        headers:{host:'compat.run.app',apikey:env.ANON_KEY}},res=>{
+        headersReceived=true;const chunks=[];res.on('data',chunk=>chunks.push(chunk));res.on('end',()=>{complete=true;resolve({status:res.statusCode,headers:res.headers,body:Buffer.concat(chunks).toString()});});
+      });client.on('error',reject);client.end();
+    });
+    try{
+      await endStarted;await tick();await tick();
+      assert.equal(complete,false,'client completed before acknowledged publication job');
+      if(scenario.status!==200)assert.equal(headersReceived,false,'bodyless/redirect headers completed the HTTP response early');
+    }finally{releaseEnd();}
+    const result=await finished;assert.equal(result.status,scenario.status);assert.equal(result.body,scenario.body);
+    assert.equal(result.headers['x-publication-state'],'queued');
+    t.mock.restoreAll();
+  }
+});
 const route = (url, extra = {}, method = 'GET') => routeRequest({method,url,headers:{
   host:'compat.run.app',origin:env.STAGING_SITE_URL,...extra}},config);
 test('fixed REST/Auth/Storage routes strip exactly one prefix, preserve filters, bearer identity and Range', () => {

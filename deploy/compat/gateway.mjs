@@ -149,19 +149,40 @@ export function createGateway(config) {
       const hop = (headers.connection || '').split(',').map(k => k.trim().toLowerCase());
       for (const name of [...Object.keys(headers).filter(k => k.startsWith('access-control-')),
         ...hop, 'connection','keep-alive','transfer-encoding','upgrade','trailer']) delete headers[name];
-      if(nonce){headers['x-publication-state']='queued';headers['x-publication-ticket']=nonce;}
-      res.writeHead(incoming.statusCode, {...headers, ...cors});
-      incoming.on('error', () => res.destroy());
-      // Keep the fence pending for the complete upstream operation. Uncertain
-      // completion deliberately stays closed and needs operator reconciliation.
-      incoming.pipe(res,{end:false});
-      incoming.on('end',async () => {
+      if(nonce){
+        headers['x-publication-state']='queued';headers['x-publication-ticket']=nonce;
+        // Otherwise a client/front proxy can complete on the declared byte
+        // count before end() and throttle request-billed CPU during the ACK.
+        delete headers['content-length'];
+      }
+      const acknowledge=async()=>{
         clearInterval(renewal);
         if(nonce){try {await fenceWrite(config,nonce,'end');} catch {/* durable lease/alarm recovers */}}
-        // The canonical response ends after durable job acknowledgement; media
-        // conversion/publication is owned by the durable publisher, not this hop.
-        res.end();
-      });
+      };
+      incoming.on('error', () => {clearInterval(renewal);res.destroy();});
+      // A redirect or bodyless response can complete as soon as its headers
+      // arrive. Hold those headers until the upstream operation and durable
+      // end acknowledgement finish. Redirect bodies are explicitly bounded.
+      const deferHeaders=nonce && (req.method==='HEAD' || incoming.statusCode===204 ||
+        incoming.statusCode===304 || incoming.statusCode>=300 && incoming.statusCode<400);
+      if(deferHeaders){
+        const chunks=[];let bytes=0;
+        incoming.on('data',chunk=>{
+          bytes+=chunk.length;
+          if(bytes>2_000_000){incoming.destroy(Error('Redirect response exceeds bound'));return;}
+          chunks.push(chunk);
+        });
+        incoming.on('end',async()=>{
+          await acknowledge();
+          res.writeHead(incoming.statusCode,{...headers,...cors});res.end(Buffer.concat(chunks));
+        });
+      }else{
+        res.writeHead(incoming.statusCode,{...headers,...cors});
+        // Stream normal bodies byte-for-byte, but hold the terminal chunk
+        // until the durable job ACK. Snapshot preparation runs independently.
+        incoming.pipe(res,{end:false});
+        incoming.on('end',async()=>{await acknowledge();res.end();});
+      }
     });
     upstream.on('error', () => {
       clearInterval(renewal);
