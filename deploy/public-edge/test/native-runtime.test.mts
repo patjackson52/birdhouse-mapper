@@ -60,6 +60,8 @@ it('publishes original documents/data/assets atomically, survives eviction witho
     const response = await mf.dispatchFetch(origin + '/map', { headers: { accept: 'text/html' } });
     expect(response.status).toBe(200); expect(response.headers.get('x-public-prepared')).toBe('native');
     expect(await response.text()).toContain('Original UI 1'); expect(response.headers.has('set-cookie')).toBe(false);
+    const about=await mf.dispatchFetch(origin+'/about',{headers:{accept:'text/html'},redirect:'manual'});
+    expect(about.status).toBe(307);expect(about.headers.get('location')).toBe('/');
     for (const headers of [{cookie:'private=fixture'}, {authorization:'Bearer fixture'}, {rsc:'1'}, {'next-action':'fixture'}]) {
       const live = await mf.dispatchFetch(origin+'/map', {headers:{accept:'text/html',...headers}});
       expect(live.headers.get('x-public-prepared')).toBe(null); expect(await live.text()).toBe('Live authorized interface');

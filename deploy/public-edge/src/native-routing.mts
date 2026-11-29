@@ -41,6 +41,9 @@ export async function nativeRouting(req: Request, env: Env): Promise<Response | 
     return response;
   }
   const document = JSON.parse(current.json) as NativeDocument | null;
-  if (!document) return legacyDocument || ['/','/map','/list','/about'].includes(route ?? '') ? reply(404) : null;
+  // The original About route redirects home when that page is disabled.
+  // Its absence from the prepared route set must preserve that behavior.
+  if (!document && route === '/about') return reply(307, null, { location: '/' });
+  if (!document) return legacyDocument || ['/','/map','/list'].includes(route ?? '') ? reply(404) : null;
   return reply(200, req.method === 'HEAD' ? null : document.html, { ...witness, 'x-public-prepared': 'native', 'content-type': 'text/html; charset=utf-8' });
 }

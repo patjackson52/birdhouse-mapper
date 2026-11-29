@@ -15,7 +15,7 @@
   },
   "vars": {
     "PUBLIC_DOCUMENT_MODE": "origin",
-    "NATIVE_PUBLICATION_ENABLED": "false",
+    "NATIVE_PUBLICATION_ENABLED": "true",
     "PUBLICATION_TESTS_ENABLED": "false",
     "PUBLIC_HOST": "fairbanks-eagle-update-cache.patjackson52.workers.dev",
     "COMPAT_API_URL": "https://fairbanks-compat-cache-89400879355.us-east1.run.app",

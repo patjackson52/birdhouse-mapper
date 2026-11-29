@@ -19,6 +19,29 @@ Raw diagnostics/anonymous rendered documents are encrypted under
 
 ## Implementation checkpoint: original components and live writer coverage
 
+First COMPLETE hosted preparation now passes on web revision
+`fairbanks-cache-00005-m6s` (source `1bd5da1`): revision163, five genuine Next
+documents,250 browser assets and35 raster objects, with7 items/17 photos/
+0 public updates/3 knowledge articles/0 layers. It passed the final scope witness
+and all document markers. Measured inside the publisher: capture1103ms,
+artifacts23213ms, render755ms, total25229ms; outside request26241ms. This was
+with previously staged artifacts and uncontrolled provider warmth. It is NOT a
+from-scratch upload, commit-to-client or map-load benchmark. No native pointer or
+native serving is accepted on this result alone.
+
+Fresh original-origin desktop1440×1000/mobile393×851 baseline acceptance passes
+six public route visits, original details/photos, mobile bottom sheet, desktop
+panel, fullscreen/Escape, absence of reduced-interface links, and live password
+login-page rendering with zero page exceptions. The source baseline made76/78
+API requests before login. An initial overlapping-marker click and an unwaited
+login-form selector were corrected in the private harness; no UI source change
+was needed. Browser artifacts/raw data are encrypted. About is currently disabled
+and its original route redirects home; the native Worker now preserves that307
+redirect rather than returning404. Its real runtime regression and edge types
+pass. Next: enable publication while retaining origin serving, advance only the
+site metadata clock under a durable intent, verify a complete installed native
+generation, then test native serving/parity and online update behavior.
+
 Latest publisher checkpoint supersedes the images below: web revision
 `fairbanks-cache-00004-jst` is deployed from `1904457`, Worker
 `9f8cc322-d38b-4513-b69a-b0339dc41a9b` retains origin mode and native publication
