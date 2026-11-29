@@ -1,7 +1,7 @@
 # Fairbanks original-interface cache results
 
-Status: corrected isolated deployment is functionally stable; final natural-idle
-verification is pending. This is a staging experiment, not a production cutover
+Status: stable isolated staging checkpoint; original-interface loading,
+update consistency, hosted offline and natural-idle/no-wake verification pass. This is a staging experiment, not a production cutover
 or acceptance of the1–2second propagation target. Further caching/performance
 redesign is deferred at the user's request.
 
@@ -16,7 +16,7 @@ authenticated/private operations continue through live authorization.
 ## Deployment and correctness
 
 - Web `fairbanks-cache-00006-x5t`, image source `06fd1d8`; Worker
-  `43a160af-b2bd-4814-9640-93a08dd7cfc8`, source `712ccf5`.
+  `661268b4-bce5-461c-96b5-b1c34197d898`, source `d5858a9`.
 - Native mode/publication enabled only on isolated B. Native unqualified variants
   forward to the original live app; they cannot reach the retired renderer.
 - Five genuine Next documents,250 browser assets,35 raster objects. Current
@@ -49,7 +49,10 @@ authenticated/private operations continue through live authorization.
   replace the separately described owner-run functional checks.
 - Full repository suite:1663 tests/244 files. App/edge types, real publication
   runtime, native offline and account-bound offline browser fixtures pass.
-  Production Linux image build passes. No credentials, raw records, filenames,
+  Production Linux image build passes. GitHub e495d0c also passes lint,1663 tests,
+  TypeScript/build, local migration dry run/reset, staging package checks and
+  browser E2E after pinning Ubuntu24.04 and Supabase CLI2.84.2. PR340 tracks
+  subsequent commit checks; promotion requires them to pass. No credentials, raw records, filenames,
   sessions, DSNs or private captures are included here.
 
 ## Browser loading
@@ -123,7 +126,24 @@ standing-client confirmation.
 
 ## Idle and cost
 
-Final provider result is pending. Cloud Run remains request-billed, min0/max2;
+One natural idle episode is verified. Before the test, Cloud Run web/API both
+reported zero active and idle instances, and Neon completed natural suspension
+at03:17:46Z. Four desktop original home/map fresh/revisit reads began03:18:33Z
+and completed before the03:19:00Z zero-instance sample. At03:21:10Z both services
+remained zero, Neon remained idle with the same suspension, no new instance or
+database starts appeared, and no positive request interval overlapped/followed
+the controlled reads. No service was forced down and no SQL/application workload
+probe was used to establish sleep.
+
+Fresh home/map including current-state/paint checking took1.52s/1.59s; revisit
+0.89s/0.45s. This is one shared idle episode with four visits, not four independent
+cold trials. Local runtime tests additionally evict caches/hibernate durable
+objects without source reads; this hosted episode does not prove global CDN
+or every Durable Object eviction. Closed evidence is
+`fairbanks-native-idle-evidence.json`. Unavailable/invalid public-media aliases now
+return terminal Worker410/404 instead of waking Next for a missing-image page.
+
+ Cloud Run remains request-billed, min0/max2;
 Neon remains0.25–2CU with300-second autosuspend. No periodic keepalive, continuous
 CDC, Redis or other persistent service was added. B public documents/data/media
 resolve through the durable prepared generation/R2, not database/application reads.
@@ -143,7 +163,9 @@ Primary pricing sources: [Cloud Run](https://cloud.google.com/run/pricing),
 [R2](https://developers.cloudflare.com/r2/pricing/),
 [Neon](https://neon.com/pricing). Neon Free currently lists100CU-hours/project/month
 and1GB/project; current account usage/plan, not that allowance alone, determines
-charges. Supabase Pro was retained.
+charges. The observed topology took about20minutes from its final dynamic request
+interval until Neon suspension; idle grace/connection retention is not equivalent
+to immediate zero compute after a request. Supabase Pro was retained.
 
 ## Reproduction and boundaries
 

@@ -2,12 +2,14 @@
 
 ## Status
 
-Proposed; original-component adapters, writer coverage, native document/asset
-publication and offline transport are implemented in source. Hosted native
-generation and desktop/mobile original-interface checks now pass on isolated B.
-B serves prepared original Next documents; corrected race guards await deployment
-and full load/update/idle acceptance remains incomplete. No
-production cutover. Replaces the reduced public renderer as the intended cache.
+Accepted for the isolated B staging experiment. Original-interface preparation,
+publication, mobile/desktop interaction, safe offline reopening and natural-idle
+public reads are deployed and verified. See
+[memory/procedures/fairbanks-native-cache-results.md](../../memory/procedures/fairbanks-native-cache-results.md)
+for measured limitations: mobile landing revisits regress and confirmed edit
+visibility is about22seconds, so the1–2second target is not accepted. Further
+caching redesign is deferred. Production promotion remains a separate gated step.
+Replaces the reduced public renderer on B.
 
 ## Context
 

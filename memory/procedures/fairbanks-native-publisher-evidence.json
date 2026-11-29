@@ -1,9 +1,9 @@
 {
-  "checkpoint": "corrected-native-stable-awaiting-natural-idle-proof",
+  "checkpoint": "stable-original-interface-staging-checkpoint",
   "publicHost": "https://fairbanks-eagle-update-cache.patjackson52.workers.dev",
   "liveWebRevision": "fairbanks-cache-00006-x5t",
   "liveWebSource": "06fd1d8635ce9a8153d64bdfee65b49bc279cf61",
-  "liveWorkerVersion": "43a160af-b2bd-4814-9640-93a08dd7cfc8",
+  "liveWorkerVersion": "661268b4-bce5-461c-96b5-b1c34197d898",
   "publicDocumentMode": "native",
   "nativePublicationEnabled": true,
   "installedRevision": "179",
@@ -17,18 +17,6 @@
     "knowledge": 3,
     "layers": 0
   },
-  "installedGenerationInternalTimingsMs": {
-    "capture": 1537,
-    "artifacts": 4998,
-    "render": 643,
-    "total": 7220
-  },
-  "timingLimitations": [
-    "provider warmth uncontrolled",
-    "artifacts previously staged",
-    "not commit-to-client propagation",
-    "not map readiness"
-  ],
   "hashVerification": {
     "manifestAndBodies": 10,
     "allDocuments": true,
@@ -65,14 +53,11 @@
     "repositoryFilesPassed": 244,
     "latestRootAndEdgeTypesPassed": true
   },
-  "remaining": [
-    "natural provider idle and no-wake public reads",
-    "final sanitized checkpoint commit"
-  ],
+  "remaining": [],
   "productionDnsChanged": false,
   "productionSupabaseChanged": false,
   "privateValuesIncluded": false,
-  "liveWorkerSource": "712ccf5e",
+  "liveWorkerSource": "d5858a9",
   "latestHashProof": {
     "nativeGenerationInstalled": true,
     "revision": "179",
@@ -151,5 +136,40 @@
     "mobile home revisit about7seconds",
     "positive real layer/update/attachment matrices not inferred from zero dataset counts",
     "provider-gated cold-write and additional network-location timing not measured"
-  ]
+  ],
+  "naturalIdleNoWakeEvidence": "fairbanks-native-idle-evidence.json",
+  "finalCodeChecks": {
+    "nativeRuntimeMissingImageAndVariantRegressionsPassed": true,
+    "edgeTypesPassed": true
+  },
+  "github": {
+    "pullRequest": "https://github.com/patjackson52/birdhouse-mapper/pull/340",
+    "draft": true,
+    "merged": false,
+    "greenCIBaseline": "e495d0c2",
+    "latestChecksTrackedOnPullRequest": true
+  },
+  "historicalRevision164InternalTimingsMs": {
+    "capture": 1537,
+    "artifacts": 4998,
+    "render": 643,
+    "total": 7220
+  },
+  "installedGenerationInternalTimingsMs": {
+    "artifactsMs": 4884,
+    "captureMs": 851,
+    "renderMs": 612,
+    "totalMs": 6391
+  },
+  "internalGenerationTimingLimitations": [
+    "provider warmth uncontrolled",
+    "artifacts previously staged",
+    "not commit-to-client propagation",
+    "not map readiness"
+  ],
+  "independentClosingReviews": {
+    "sourceAndBoundedDeployedPrivacy": "no material blocker found",
+    "oneNaturalIdleEpisodeAndGuardedTimingEvidence": "passed with documented limits",
+    "furtherTuningRequested": false
+  }
 }

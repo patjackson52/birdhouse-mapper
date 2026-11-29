@@ -1,7 +1,8 @@
 # Version B original-interface cache
 
 Status: original-interface staging implementation is stable, November28,2026.
-Final natural-idle/provider verification is pending. Production DNS, source
+Natural-idle/provider verification now passes: four original home/map visits
+leave both Cloud Run services at zero and Neon suspended. Production DNS, source
 Supabase data and Supabase Pro remain unchanged; production promotion is separate.
 
 URL: https://fairbanks-eagle-update-cache.patjackson52.workers.dev
@@ -13,7 +14,7 @@ results before the historical checkpoints below. The old reduced-renderer timing
 figures are not evidence of equivalent original-interface loading.
 
 - Web `fairbanks-cache-00006-x5t` / source `06fd1d8`; Worker
-  `43a160af-b2bd-4814-9640-93a08dd7cfc8` / source `712ccf5`.
+  `661268b4-bce5-461c-96b5-b1c34197d898` / source `d5858a9`.
 - Original mobile bottom sheet/desktop panel/photos/fullscreen/list links pass;
   no alternate full-site/full-map links. Public API/RSC counts0 in24 measured visits.
 - Complete generation/hash checks, real whole-view withdrawal/live cookie/RSC/login
@@ -29,6 +30,8 @@ figures are not evidence of equivalent original-interface loading.
   the1–2second target is missed. An earlier five-trial series is explicitly
   diagnostic. Internal prepared generation6.963s with previously staged assets;
   initial corrected-build generation51.699s with uncontrolled provider warmth.
+- One real natural-idle episode passes: home/map current-applied1.52s/1.59s,
+  revisits0.89s/0.45s, with after-telemetry proving no backend wake.
 - No further caching/performance redesign is being added at this stable checkpoint.
   Remaining target misses and unmeasured cohorts are recorded as limitations.
 

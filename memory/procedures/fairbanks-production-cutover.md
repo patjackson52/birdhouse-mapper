@@ -31,9 +31,9 @@ but mobile landing revisits regress and update propagation is about22seconds;
 the1–2second target is not accepted. Further cache redesign is deferred at the
 user's requested stable checkpoint.
 
-PR340 still needs the current full-interface commits and evidence carried into
-its release head; do not merge its earlier reduced-renderer head thinking it
-contains this restoration. Production-specific configuration and the remaining
+PR340 now carries the full-interface commits, measured limitations and CI
+compatibility pins in its release head. It remains draft and unmerged;
+its earlier reduced-renderer description is superseded. Production-specific configuration and the remaining
 source reconciliation, mail, OAuth/domain and rollback gates below still apply.
 The isolated B feature/host gates must not be broadened silently for production.
 
