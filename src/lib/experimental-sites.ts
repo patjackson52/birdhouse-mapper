@@ -7,8 +7,16 @@ const sites = {
     'sb-fairbanks-compat-cache-89400879355-auth-token',
 } as const;
 
+export function productionNativeCacheBuild(): boolean {
+  // Both Next and the standalone SW replace this exact expression at build
+  // time. A typeof-process guard would disable even an inlined true value in
+  // browsers without a Node shim. Unconfigured external consumers stay off.
+  try { return process.env.NEXT_PUBLIC_FAIRBANKS_NATIVE_CACHE === 'true'; }
+  catch { return false; }
+}
+
 export function experimentalCookieName(origin: string): string | null {
-  if (typeof process !== 'undefined' && process.env.NEXT_PUBLIC_FAIRBANKS_NATIVE_CACHE === 'true' && origin === 'https://www.fairbankseagle.org') return 'sb-fairbanks-compat-production-89400879355-auth-token';
+  if (productionNativeCacheBuild() && origin === 'https://www.fairbankseagle.org') return 'sb-fairbanks-compat-production-89400879355-auth-token';
   return Object.hasOwn(sites, origin) ? sites[origin as keyof typeof sites] : null;
 }
 
