@@ -55,10 +55,19 @@ export function needsPublicationFence(url, method) {
   if (/^\/rest\/v1\/rpc\/(?:check_permission|get_author_cards|is_anon_update|offline_field_scope|offline_field_properties|user_active_org_ids|user_org_admin_org_ids|is_platform_admin)$/.test(url)) return false;
   if (method === 'POST' && url === '/rest/v1/rpc/log_scan') return false;
   if (/^\/storage\/v1\/object\/(?:public\/|sign\/)?vault-private(?:\/|\?|$)/.test(url)) return false;
-  // Public author/profile changes can originate in GoTrue's signup/user hooks.
-  // Session token/refresh/logout paths do not publish business presentation.
-  if (!['GET','HEAD','OPTIONS'].includes(method) &&
-      /^\/auth\/v1\/(?:signup|user|invite|admin\/users)(?:\/|\?|$)/.test(url)) return true;
+  // OAuth callbacks/verification may create profiles even though they use GET.
+  // OTP, id-token/PKCE grants and admin link generation may also create users.
+  if (['GET','POST'].includes(method) && /^\/auth\/v1\/(?:callback|verify)(?:\?|$)/.test(url)) return true;
+  if (!['GET','HEAD','OPTIONS'].includes(method) && /^\/auth\/v1\//.test(url)) {
+    if (/^\/auth\/v1\/logout(?:\?|$)/.test(url)) return false;
+    if (method === 'POST' && /^\/auth\/v1\/token(?:\?|$)/.test(url)) {
+      const grants = new URLSearchParams(url.split('?')[1] || '').getAll('grant_type');
+      // These two grants operate on an existing profile. Unknown/duplicate
+      // parameters fail safely into the fence instead of skipping publication.
+      if (grants.length === 1 && ['password','refresh_token'].includes(grants[0])) return false;
+    }
+    return true;
+  }
   return /^\/(rest|storage)\/v1(?:\/|$)/.test(url) && (
     !['GET','HEAD','OPTIONS'].includes(method) || /^\/rest\/v1\/rpc\//.test(url));
 }

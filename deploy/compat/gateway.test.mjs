@@ -27,10 +27,15 @@ test('profile-producing auth operations acquire publication intents while refres
     ['/auth/v1/signup','POST'], ['/auth/v1/user','PUT'], ['/auth/v1/invite','POST'],
     ['/auth/v1/admin/users','POST'], ['/auth/v1/admin/users/fixture','PUT'],
     ['/auth/v1/admin/users/fixture?should_soft_delete=false','DELETE'],
+    ['/auth/v1/callback?code=fixture','GET'], ['/auth/v1/verify?token_hash=fixture','GET'],
+    ['/auth/v1/otp','POST'], ['/auth/v1/admin/generate_link','POST'],
+    ['/auth/v1/token?grant_type=id_token','POST'], ['/auth/v1/token?grant_type=pkce','POST'],
+    ['/auth/v1/token?grant_type=password&grant_type=id_token','POST'], ['/auth/v1/token','POST'],
   ]) assert.equal(needsPublicationFence(path,method),true);
   for (const [path,method] of [
     ['/auth/v1/token?grant_type=password','POST'], ['/auth/v1/token?grant_type=refresh_token','POST'],
     ['/auth/v1/logout','POST'], ['/auth/v1/user','GET'], ['/auth/v1/admin/users','GET'],
+    ['/auth/v1/authorize?provider=google','GET'], ['/auth/v1/settings','GET'],
   ]) assert.equal(needsPublicationFence(path,method),false);
 });
 
