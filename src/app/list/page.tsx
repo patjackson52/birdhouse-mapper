@@ -2,7 +2,7 @@
 
 import { OFFLINE_PROPERTY_COLUMNS } from '@/lib/offline/types';
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '@/lib/public-cache/Link';
 import type { Item, ItemStatus, ItemType, CustomField } from '@/lib/types';
 import { useOfflineStore } from '@/lib/offline/provider';
 import { useConfig } from '@/lib/config/client';
@@ -11,10 +11,12 @@ import LoadingSpinner from '@/components/ui/LoadingSpinner';
 import Footer from '@/components/layout/Footer';
 import { useUserLocation } from '@/lib/location/provider';
 import { getDistanceToItem } from '@/lib/location/utils';
+import { usePublicCache } from '@/lib/public-cache/client';
 
 type SortOption = 'name' | 'date' | 'status' | 'distance';
 
 export default function ListPage() {
+  const prepared = usePublicCache();
   const [items, setItems] = useState<Item[]>([]);
   const [itemTypes, setItemTypes] = useState<ItemType[]>([]);
   const [customFields, setCustomFields] = useState<CustomField[]>([]);
@@ -29,6 +31,11 @@ export default function ListPage() {
   useEffect(() => {
     async function fetchData() {
       if (!propertyId) { setLoading(false); return; }
+      if (prepared.prepared) {
+        setItems(prepared.view?.rows.items.filter(item => item.status !== 'removed') ?? []);
+        setItemTypes(prepared.view?.rows.item_types ?? []); setCustomFields(prepared.view?.rows.custom_fields ?? []);
+        setLoading(false); return;
+      }
 
       try {
         // Resolve orgId from the properties table in IndexedDB
@@ -84,7 +91,7 @@ export default function ListPage() {
     }
 
     fetchData();
-  }, [propertyId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [propertyId, prepared.view?.revision]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const typeMap = new Map(itemTypes.map((t) => [t.id, t]));
 

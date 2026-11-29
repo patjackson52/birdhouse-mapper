@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { captureOriginalDocument, preparedDocumentRoute } from '../document';
+import { captureOriginalDocument, originalDocumentRoutes, preparedDocumentRoute } from '../document';
+import { DEFAULT_CONFIG } from '@/lib/config/defaults';
 
 const origin = 'https://fixture.invalid';
 const request = (path = '/map', init: RequestInit = {}) => new Request(origin + path, {
@@ -35,6 +36,28 @@ describe('original Next public document boundary', () => {
     expect(preparedDocumentRoute(request('/map', { method: 'POST' }))).toBeNull();
     expect(preparedDocumentRoute(request('/map', { headers: { accept: 'text/x-component' } }))).toBeNull();
     expect(preparedDocumentRoute(request('/map', { headers: { 'sec-fetch-dest': 'iframe' } }))).toBeNull();
+  });
+
+  it('includes configured published pages without admitting reserved application or arbitrary paths', async () => {
+    const published = originalDocumentRoutes({ ...DEFAULT_CONFIG, aboutPageEnabled: false,
+      puckPages: { '/project': {}, '/project/birds': {}, '/admin': {}, '/api/secret': {}, '/map/private': {}, '/not%2Fa/path': {} } });
+    expect(published).toEqual(['/', '/map', '/list', '/project', '/project/birds']);
+    expect(preparedDocumentRoute(request('/project'))).toBeNull();
+    expect(preparedDocumentRoute(request('/project'), { publishedPaths: published })).toBe('/project');
+    expect(preparedDocumentRoute(request('/admin'), { publishedPaths: ['/admin'] })).toBeNull();
+    expect(preparedDocumentRoute(request('/project?preview=true'), { publishedPaths: published })).toBeNull();
+    const captured = await captureOriginalDocument(response(), { ...provenance, route: '/project', publishedPaths: published });
+    expect(captured.route).toBe('/project');
+    expect(captured).not.toHaveProperty('publishedPaths');
+  });
+
+  it('allows only the exact neutral setup marker when explicitly requested, never an account cookie', () => {
+    const setup = request('/map', { headers: { cookie: 'setup_done=true' } });
+    expect(preparedDocumentRoute(setup)).toBeNull();
+    expect(preparedDocumentRoute(setup, { allowSetupMarker: true })).toBe('/map');
+    for (const cookie of ['setup_done=true; account=fixture', 'setup_done=true; setup_done=true', 'setup_done=false', 'setup_done= true', 'setup_done=%74rue']) {
+      expect(preparedDocumentRoute(request('/map', { headers: { cookie } }), { allowSetupMarker: true })).toBeNull();
+    }
   });
 
   it('retains the original complete hydrated document exactly, with a stable byte digest', async () => {

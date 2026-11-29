@@ -59,8 +59,7 @@ function assertAnonKey(value: string): void {
   } catch { throw Error('A current anonymous API key is required'); }
 }
 
-async function boundedResponse(response: Response): Promise<Response> {
-  const limit = 2_000_000;
+async function boundedResponse(response: Response, limit = 2_000_000): Promise<Response> {
   const length = response.headers.get('content-length');
   if (length !== null && (!/^\d+$/.test(length) || Number(length) > limit)) {
     await response.body?.cancel(); throw Error('Public response exceeds bound');
@@ -91,10 +90,7 @@ async function boundedResponse(response: Response): Promise<Response> {
 
 /** This reader always exercises the real API's anonymous RLS. Source revision
  * checks before/after the whole capture are the publisher's responsibility. */
-export class AnonymousPublicReader {
-  private readonly client;
-
-  constructor(api: string, anonKey: string, transport: typeof fetch = fetch) {
+export function createAnonymousReadClient(api: string, anonKey: string, transport: typeof fetch = fetch) {
     const origin = new URL(api);
     if (origin.protocol !== 'https:' || origin.username || origin.password || origin.search || origin.hash ||
         origin.pathname !== '/' || !origin.hostname.endsWith('.run.app')) throw Error('Expected the isolated HTTPS API');
@@ -102,8 +98,11 @@ export class AnonymousPublicReader {
     const guardedFetch: typeof fetch = async (input, init) => {
       const request = new Request(input, init);
       const url = new URL(request.url);
+      const table = url.pathname.replace('/rest/v1/', '');
+      const related = ['properties', 'orgs', 'knowledge_items', 'knowledge_attachments',
+        'maintenance_projects', 'maintenance_project_items', 'geo_layers', 'geo_layer_properties', 'rpc/get_author_cards'];
       if (url.origin !== origin.origin || request.method !== 'GET' ||
-          !Object.hasOwn(publicColumns, url.pathname.replace('/rest/v1/', '')) ||
+          !(Object.hasOwn(publicColumns, table) || related.includes(table)) ||
           !url.pathname.startsWith('/rest/v1/') || request.headers.has('cookie') ||
           request.headers.get('authorization') !== 'Bearer ' + anonKey ||
           request.headers.get('apikey') !== anonKey) throw Error('Public reader request boundary rejected');
@@ -111,12 +110,19 @@ export class AnonymousPublicReader {
         credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
       });
       if (response.redirected || response.headers.has('set-cookie')) throw Error('Stateful public response rejected');
-      return boundedResponse(response);
+      return boundedResponse(response, table === 'geo_layers' ? 8_000_000 : 2_000_000);
     };
-    this.client = createClient(origin.origin, anonKey, {
+    return createClient(origin.origin, anonKey, {
       auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
       global: { headers: { Authorization: 'Bearer ' + anonKey }, fetch: guardedFetch },
     });
+}
+
+export class AnonymousPublicReader {
+  private readonly client;
+
+  constructor(api: string, anonKey: string, transport: typeof fetch = fetch) {
+    this.client = createAnonymousReadClient(api, anonKey, transport);
   }
 
   async table(table: PublicTable, scope: PublicScope): Promise<Record<string, unknown>[]> {

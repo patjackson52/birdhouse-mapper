@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { getOfflineActor } from '@/lib/offline/db';
 import { accountIsolationEnabled } from '@/lib/offline/account-identity';
+import { usePublicCache } from '@/lib/public-cache/client';
 
 export interface UserPermissions {
   items: { view: boolean; create: boolean; edit_any: boolean; edit_assigned: boolean; delete: boolean };
@@ -58,11 +59,13 @@ function getCachedPermissions(actor:string|null): UserPermissions | null {
  * Falls back to cached permissions from IndexedDB when offline.
  */
 export function usePermissions(): { permissions: UserPermissions; userBaseRole: string; loading: boolean } {
+  const prepared = usePublicCache().prepared;
   const [permissions, setPermissions] = useState<UserPermissions>(EMPTY_PERMISSIONS);
   const [userBaseRole, setUserBaseRole] = useState<string>('viewer');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (prepared) { setPermissions(EMPTY_PERMISSIONS); setUserBaseRole('public'); setLoading(false); return; }
     const actor=getOfflineActor();
     async function fetchPermissions() {
       try {
@@ -154,7 +157,7 @@ export function usePermissions(): { permissions: UserPermissions; userBaseRole: 
     }
 
     fetchPermissions();
-  }, []);
+  }, [prepared]);
 
   return { permissions, userBaseRole, loading };
 }

@@ -14,6 +14,9 @@ import type { CachedRecord } from './types';
 import { accountIsolationEnabled, announceOfflineIdentityChange, currentOfflineIdentity } from './account-identity';
 import { accountClient } from './account-client';
 import { refreshOfflineCapabilities, forgetOfflineCapabilities, loadOfflineCapability } from './account-capability';
+import { usePublicCache } from '@/lib/public-cache/client';
+import { publicStore } from '@/lib/public-cache/store';
+import type { PublicView } from '@/lib/public-cache/view';
 
 type Cached<T> = T & CachedRecord;
 
@@ -43,6 +46,26 @@ interface OfflineContextValue {
 const OfflineContext = createContext<OfflineContextValue | null>(null);
 
 export function OfflineProvider({ children, initialUserId=null }: { children: React.ReactNode; initialUserId?:string|null }) {
+  const prepared = usePublicCache();
+  return prepared.prepared && prepared.view ? <PreparedOfflineProvider view={prepared.view}>{children}</PreparedOfflineProvider> :
+    <AccountOfflineProvider initialUserId={initialUserId}>{children}</AccountOfflineProvider>;
+}
+
+function PreparedOfflineProvider({ view, children }: { view: PublicView; children: React.ReactNode }) {
+  // Compatibility handle only. Public reads below stay in memory; this database
+  // never opens a user's account store and never contains an outbound queue.
+  const [db] = useState(() => new OfflineDatabase('birdhousemapper-public-' + view.property.id));
+  const { isOnline } = useNetworkStatus();
+  const denied = async (): Promise<never> => { throw Error('Sign in to save changes'); };
+  const value: OfflineContextValue = {
+    db, isOnline, pendingCount: 0, isSyncing: false, ...publicStore(view),
+    insertItem: denied, updateItem: denied, deleteItem: denied, insertItemUpdate: denied,
+    syncProperty: async () => {}, triggerSync: async () => {},
+  };
+  return <OfflineContext.Provider value={value}>{children}</OfflineContext.Provider>;
+}
+
+function AccountOfflineProvider({ children, initialUserId }: { children: React.ReactNode; initialUserId: string | null }) {
   const [actor,setActor]=useState<string|null>(initialUserId);
   const [accountTransition,setAccountTransition]=useState(false);
   const lastPrepared=useRef<string|null>(null);

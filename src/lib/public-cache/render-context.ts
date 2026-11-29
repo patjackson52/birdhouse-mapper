@@ -4,11 +4,13 @@
  * x-fieldmapper-* headers; an additional unpredictable token binds the lookup. */
 import { headers } from 'next/headers';
 import type { SiteConfig } from '@/lib/config/types';
+import { assertPublicView, publicUuid, type PublicView } from './view';
 
 export interface PublicRenderContext {
   revision: string;
   build: string;
   config: SiteConfig;
+  view?: PublicView;
 }
 
 type Entry = { context: PublicRenderContext; expiresAt: number };
@@ -51,8 +53,12 @@ export async function withPublicRenderContext<T>(
 ): Promise<T> {
   if (!enabled() || !/^[1-9][0-9]{0,17}$/.test(context.revision) ||
       !/^[A-Za-z0-9_-]{1,128}$/.test(context.build) ||
-      !/^[a-f0-9-]{36}$/.test(context.config.propertyId ?? '')) {
+      !publicUuid.test(context.config.propertyId ?? '')) {
     throw Error('Invalid public render context');
+  }
+  if (context.view) {
+    assertPublicView(context.view, { property: context.config.propertyId!, build: context.build });
+    if (context.view.revision !== context.revision || JSON.stringify(context.view.config) !== JSON.stringify(context.config)) throw Error('Public render revision/config mismatch');
   }
   expire();
   if (registry().size >= capacity) throw Error('Public render capacity reached');

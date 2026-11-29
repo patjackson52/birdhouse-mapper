@@ -15,6 +15,7 @@ import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { SpeedInsights } from '@vercel/speed-insights/next';
 import { getPublicRenderContext } from '@/lib/public-cache/render-context';
+import { PublicCacheProvider } from '@/lib/public-cache/client';
 
 export async function generateMetadata(): Promise<Metadata> {
   const headersList = await headers();
@@ -65,7 +66,7 @@ export default async function RootLayout({
   const isAdminRoute = headersList.get('x-is-admin-route') === 'true';
 
   return (
-    <html lang="en">
+    <html lang="en" data-native-public={publicRender?.view ? publicRender.build : undefined}>
       <head>
         <style dangerouslySetInnerHTML={{ __html: `:root { ${cssVars} }` }} />
         <link rel="manifest" href="/api/manifest.json" />
@@ -86,6 +87,7 @@ export default async function RootLayout({
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
       </head>
       <body className="min-h-screen flex flex-col">
+        <PublicCacheProvider initial={publicRender?.view ?? null}>
         <ConfigProvider config={config} theme={theme}>
           <UserLocationProvider>
             <OfflineProvider initialUserId={user?.id??null}>
@@ -105,7 +107,8 @@ export default async function RootLayout({
             </OfflineProvider>
           </UserLocationProvider>
         </ConfigProvider>
-        <SpeedInsights />
+        </PublicCacheProvider>
+        {!publicRender?.view && <SpeedInsights />}
         <script
           dangerouslySetInnerHTML={{
             __html: `

@@ -8,6 +8,8 @@ import { PlatformLanding } from '@/components/platform/PlatformLanding';
 import { PuckPageRenderer } from '@/components/puck/PuckPageRenderer';
 import { PreviewReloadListener } from '@/components/puck/PreviewReloadListener';
 import type { Data } from '@puckeditor/core';
+import { getPublicRenderContext } from '@/lib/public-cache/render-context';
+import { PublicHomeSurface } from '@/components/puck/PublicSurfaces';
 
 interface HomePageProps {
   searchParams: Record<string, string | string[] | undefined>;
@@ -23,6 +25,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   }
 
   const config = await getConfig();
+  if (getPublicRenderContext()?.view) return <PublicHomeSurface />;
 
   const previewRequested = searchParams?.preview === 'true';
 
@@ -53,7 +56,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
             </div>
           </>
         )}
-        <PuckPageRenderer data={puckLandingData as Data} />
+        <PuckPageRenderer data={puckLandingData as Data} path="/" />
       </main>
     );
   }

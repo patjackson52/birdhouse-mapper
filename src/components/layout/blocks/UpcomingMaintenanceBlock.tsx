@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { MaintenanceStatusPill } from '@/components/maintenance/MaintenanceStatusPill';
 import type { MaintenanceStatus } from '@/lib/maintenance/types';
+import { usePublicCache } from '@/lib/public-cache/client';
 
 interface RawRow {
   completed_at: string | null;
@@ -58,10 +59,12 @@ export function UpcomingMaintenanceBlock({
   itemId,
   propertySlug = null,
 }: Props) {
+  const prepared = usePublicCache();
   const [rows, setRows] = useState<ProjectRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (prepared.prepared) { setRows(prepared.view?.maintenance[itemId] ?? []); setError(null); return; }
     let cancelled = false;
     async function load() {
       const supabase = createClient();
@@ -98,7 +101,7 @@ export function UpcomingMaintenanceBlock({
     return () => {
       cancelled = true;
     };
-  }, [itemId]);
+  }, [itemId, prepared.view?.revision]);
 
   const buckets = useMemo(() => {
     if (!rows) return null;

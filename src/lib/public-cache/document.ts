@@ -1,6 +1,19 @@
 /** Only complete anonymous document requests may use a prepared Next document.
  * RSC/action/auth/draft variants retain the original live routing. */
+import type { SiteConfig } from '@/lib/config/types';
 const routes = new Set(['/', '/map', '/about', '/list']);
+const reserved = new Set(['api', 'admin', 'account', 'manage', 'org', 'platform', 'setup', 'login', 'signin', 'signup',
+  'onboard', 'p', 'items', 'invite', 'species', 'knowledge', 'go', 'offline', 'public', '_edge', '_next', 'map', 'about', 'list']);
+function configuredRoute(path: string): boolean {
+  return /^\/[a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63}){0,4}$/.test(path) && !reserved.has(path.split('/')[1]);
+}
+export function originalDocumentRoutes(config: SiteConfig): string[] {
+  const paths = ['/', '/map', '/list', ...(config.aboutPageEnabled ? ['/about'] : []),
+    ...Object.keys(config.puckPages ?? {}).filter(configuredRoute)];
+  const result = Array.from(new Set(paths));
+  if (result.length > 24) throw Error('Too many public documents');
+  return result;
+}
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const stateHeaders = [
   'authorization', 'cookie', 'next-action', 'rsc', 'next-router-state-tree',
@@ -9,10 +22,11 @@ const stateHeaders = [
   'range', 'if-range', 'if-match', 'if-unmodified-since',
 ];
 
-export function preparedDocumentRoute(request: Request): string | null {
+export function preparedDocumentRoute(request: Request, options: { publishedPaths?: readonly string[]; allowSetupMarker?: boolean } = {}): string | null {
   const url = new URL(request.url);
-  if (!['GET', 'HEAD'].includes(request.method) || !routes.has(url.pathname) ||
-      stateHeaders.some(name => request.headers.has(name))) return null;
+  const published = options.publishedPaths?.includes(url.pathname) && configuredRoute(url.pathname);
+  if (!['GET', 'HEAD'].includes(request.method) || !(routes.has(url.pathname) || published) ||
+      stateHeaders.some(name => request.headers.has(name) && !(name === 'cookie' && options.allowSetupMarker && request.headers.get(name) === 'setup_done=true'))) return null;
   const destination = request.headers.get('sec-fetch-dest');
   if (destination && destination !== 'document') return null;
   if (!request.headers.get('accept')?.split(',').some(value =>
@@ -39,9 +53,10 @@ export type OriginalDocument = {
  * The caller must validate its same-revision public render ticket separately. */
 export async function captureOriginalDocument(
   response: Response,
-  provenance: { route: string; revision: string; build: string },
+  provenance: { route: string; revision: string; build: string; publishedPaths?: readonly string[] },
 ): Promise<OriginalDocument> {
-  if (!routes.has(provenance.route) || !/^[1-9][0-9]{0,17}$/.test(provenance.revision) ||
+  if (!(routes.has(provenance.route) || provenance.publishedPaths?.includes(provenance.route) && configuredRoute(provenance.route)) ||
+      !/^[1-9][0-9]{0,17}$/.test(provenance.revision) ||
       !/^[A-Za-z0-9_-]{1,128}$/.test(provenance.build)) throw Error('Invalid document provenance');
   if (response.status !== 200 || response.redirected ||
       !/^text\/html(?:;|$)/i.test(response.headers.get('content-type') ?? '') ||
@@ -82,5 +97,5 @@ export async function captureOriginalDocument(
   const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
     value => value.toString(16).padStart(2, '0')).join('');
   // The HTML is kept byte-for-byte; no substitute markup or injected UI.
-  return { protocol: 1, ...provenance, html, bytes: size, sha256 };
+  return { protocol: 1, route: provenance.route, revision: provenance.revision, build: provenance.build, html, bytes: size, sha256 };
 }

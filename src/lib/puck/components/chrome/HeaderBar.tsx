@@ -1,5 +1,5 @@
 'use client';
-import Link from 'next/link';
+import Link from '@/lib/public-cache/Link';
 import { useConfig } from '@/lib/config/client';
 import { getLogoUrl } from '@/lib/config/logo';
 import type { HeaderBarProps } from '../../types';

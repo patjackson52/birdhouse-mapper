@@ -34,7 +34,7 @@ export default async function CatchAllPage({ params, searchParams }: CatchAllPag
           </div>
         </>
       )}
-      <PuckPageRenderer data={pageData as Data} />
+      <PuckPageRenderer data={pageData as Data} path={path} />
     </main>
   );
 }
