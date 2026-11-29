@@ -1,4 +1,4 @@
-// Attach custom domains only after the documented DNS backup and cutover gates.
+// Live domains attached after the verified source freeze and DNS backup.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "fairbanks-eagle-production",
@@ -7,6 +7,10 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "preview_urls": false,
+  "routes": [
+    { "pattern": "www.fairbankseagle.org", "custom_domain": true },
+    { "pattern": "fairbankseagle.org", "custom_domain": true },
+  ],
   "observability": { "enabled": false },
   "build": { "command": "FAIRBANKS_PRODUCTION_BUILD=true npm run build" },
   "assets": {
