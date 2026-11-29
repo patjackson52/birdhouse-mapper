@@ -14,7 +14,7 @@
     "run_worker_first": true,
   },
   "vars": {
-    "PUBLIC_DOCUMENT_MODE": "origin",
+    "PUBLIC_DOCUMENT_MODE": "native",
     "NATIVE_PUBLICATION_ENABLED": "true",
     "PUBLICATION_TESTS_ENABLED": "false",
     "PUBLIC_HOST": "fairbanks-eagle-update-cache.patjackson52.workers.dev",
