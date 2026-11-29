@@ -51,7 +51,8 @@ export async function prepareNativeMedia(view: PublicView, api: string, lookup: 
         const raw = await boundedPublicBytes(response, 10_485_760);
         if (raw.length !== meta.bytes) throw Error('Media changed during capture');
         const image = await sharp(raw, { limitInputPixels: 40_000_000 }).metadata();
-        const mime = image.format === 'jpg' ? 'image/jpeg' : 'image/' + image.format;
+        const mime = image.format === 'heif' && image.compression === 'av1' ? 'image/avif' :
+          image.format === 'jpg' ? 'image/jpeg' : 'image/' + image.format;
         if (!image.width || !image.height || mime !== meta.type) throw Error('Invalid public raster');
         return store(await writer.put(raw, meta.type, meta.version));
       })(); loaded.set(key, pending);

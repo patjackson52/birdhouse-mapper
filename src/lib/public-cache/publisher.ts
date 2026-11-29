@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { neon } from '@neondatabase/serverless';
+import { createPublicSqlReader } from './sql-reader';
 import { readConfigForPublicCapture } from '@/lib/config/server';
 import { AnonymousPublicReader } from './public-reader';
 import { readRelatedPublicData } from './related-reader';
@@ -61,8 +61,8 @@ export async function prepareNativePublication(onStage: (stage: string) => void 
       process.env.NEXT_PUBLIC_SUPABASE_URL !== 'https://fairbanks-compat-cache-89400879355.us-east1.run.app') throw Error('Isolated native publisher required');
   const started = performance.now(), timings: Record<string, number> = {};
   onStage('scope');
-  const sql = neon(process.env.PUBLIC_EDGE_ENCODER_DATABASE_URL!, { fetchOptions: { cache: 'no-store', signal: AbortSignal.timeout(15_000) } });
-  const witness = async () => scope((await sql`SELECT edge.original_public_scope() data`)[0]?.data);
+  const query = createPublicSqlReader(process.env.PUBLIC_EDGE_ENCODER_DATABASE_URL!);
+  const witness = async () => scope((await query('SELECT edge.original_public_scope() data'))[0]?.data);
   const before = await witness();
   const ids = { orgId: before.orgId, propertyId: before.propertyId };
   const api = process.env.NEXT_PUBLIC_SUPABASE_URL!, anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -83,9 +83,12 @@ export async function prepareNativePublication(onStage: (stage: string) => void 
   const writer = new NativeArtifactWriter(process.env.PUBLIC_EDGE_FENCE_SECRET!);
   onStage('artifacts');
   const assetsStart = performance.now();
-  const [assets, media] = await Promise.all([prepareBuildAssets(build, writer),
+  const artifacts = await Promise.allSettled([prepareBuildAssets(build, writer),
     prepareNativeMedia(view, api, async (bucket, path, photo) =>
-      (await sql`SELECT edge.original_public_media(${bucket},${path},${photo}::uuid) media`)[0]?.media ?? null, writer)]);
+      (await query('SELECT edge.original_public_media($1,$2,$3::uuid) media', [bucket, path, photo]))[0]?.media ?? null, writer)]);
+  if (artifacts[0].status === 'rejected') throw artifacts[0].reason;
+  if (artifacts[1].status === 'rejected') throw artifacts[1].reason;
+  const assets = artifacts[0].value, media = artifacts[1].value;
   timings.artifactsMs = Math.round(performance.now() - assetsStart);
   assertPublicView(view, { property: before.propertyId, build });
   onStage('render');

@@ -1,0 +1,59 @@
+{
+  "checkpoint": "native-publisher-still-unaccepted",
+  "publicHost": "https://fairbanks-eagle-update-cache.patjackson52.workers.dev",
+  "liveWebRevision": "fairbanks-cache-00003-5sw",
+  "liveWebSource": "bcdd787cbee112e8432999416d692f136356e485",
+  "liveWorkerVersion": "d13d742b-34fd-4990-81af-f9ad5e21134c",
+  "publicDocumentMode": "origin",
+  "nativePublicationEnabled": false,
+  "latestHostedPreparation": {
+    "accepted": false,
+    "httpStatus": 503,
+    "failedStage": "artifacts",
+    "requestMs": 16497,
+    "providerWarmthControlled": false,
+    "generationTimeMeasured": false
+  },
+  "independentActualArtifactChecks": {
+    "mediaPassed": true,
+    "mediaObjects": 35,
+    "photoRows": 17,
+    "browserAssetsPassed": true,
+    "browserAssets": 250,
+    "extractedFromExactDeployedLinuxImage": true,
+    "publicConfigObjectReferences": 15,
+    "eligibleConfigObjects": 14,
+    "missingOptionalIconUsesShippedDefault": true,
+    "ineligibleContentMedia": 0,
+    "signedAuthorityReferences": 0,
+    "restrictedEncoderExercised": true,
+    "businessDataMutations": 0
+  },
+  "sourceCorrectionsAwaitingHostedBuild": {
+    "freshDeadlinePerSqlQuery": true,
+    "finalDurableWitnessGetsFreshDeadline": true,
+    "artifactTasksJoinedOnFailure": true,
+    "maximumConcurrentStaticRegistrations": 6,
+    "avifHeifAv1AcceptedWithoutReencoding": true
+  },
+  "validation": {
+    "repositoryTestsPassed": 1639,
+    "repositoryFilesPassed": 238,
+    "applicationTypesPassed": true,
+    "edgeTypesPassed": true,
+    "nativeReactOfflineBrowserFixturePassed": true,
+    "accountBoundOfflineBrowserFixturePassed": true,
+    "nativeRuntimeMissingAssetEvictionWithdrawalAndStatefulBypassPassed": true
+  },
+  "remaining": {
+    "completeHostedNativeGeneration": true,
+    "hostedVisualAndFunctionalParity": true,
+    "hostedOfflineAndCacheRaceAcceptance": true,
+    "controlledAsleepProviderProof": true,
+    "nativeGenerationFreshnessAndMapReadinessTimings": true,
+    "independentDeployedReviews": true
+  },
+  "productionDnsChanged": false,
+  "productionSupabaseChanged": false,
+  "privateValuesIncluded": false
+}

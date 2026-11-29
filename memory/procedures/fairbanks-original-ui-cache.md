@@ -19,6 +19,32 @@ Raw diagnostics/anonymous rendered documents are encrypted under
 
 ## Implementation checkpoint: original components and live writer coverage
 
+Latest publisher checkpoint supersedes the image below: web revision
+`fairbanks-cache-00003-5sw` is deployed from `bcdd787`, Worker
+`d13d742b-34fd-4990-81af-f9ad5e21134c` retains origin mode and native publication
+OFF. The corrected empty-frame gate worked. Hosted preparation captured public
+data, then returned503 at the artifacts stage after16,497ms. Separate actual
+artifact tests passed:35 media objects/17 photos, and all250 browser assets from
+that exact Linux image. The configuration has15 public object references,
+14 eligible; the sole missing optional apple-touch-icon variant uses the shipped
+default. No signed/query-authority references or ineligible content images were
+found. Actual media tests exercise the restricted encoder role.
+
+Source review found a client-lifetime15s AbortSignal shared by later SQL calls;
+long initial uploads could expire it before another metadata/final witness query.
+The Node publisher now allocates a fresh deadline per query; the durable publisher
+also creates its final witness request after rendering. A regression expires an
+earlier query and proves the final query still works. This is a reproduced
+lifetime defect and a plausible explanation of the hosted artifact failure,
+not yet sole-cause proof from a corrected hosted generation. Asset and media
+tasks are joined before failure returns; static alias registration uses at most
+six concurrent R2 operations. Valid AVIF is recognized through Sharp's heif/av1
+metadata while retaining its bytes.1639 tests in238 files and both TypeScript
+checks pass. Build/deploy these corrections, then run protected preparation.
+Native serving remains unaccepted; no full-generation timing, hosted parity,
+backend-asleep proof, production merge or DNS change is claimed. Sanitized
+checkpoint evidence is in `fairbanks-native-publisher-evidence.json`.
+
 Hosted checkpoint: Worker `47638502-9cb7-419c-b19a-8db730271a3d`
 has native artifact administration while serving original origin HTML
 (`PUBLIC_DOCUMENT_MODE=origin`, `NATIVE_PUBLICATION_ENABLED=false`). Web revision

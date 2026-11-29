@@ -1,14 +1,17 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
+import sharp from 'sharp';
 import { NativeArtifactWriter } from '../artifact-writer';
 import { prepareNativeMedia } from '../media-publisher';
 import { publicDigest } from '../native-contract';
 import { view } from './fixture';
 
-it('preserves public raster bytes and replaces published storage URLs without fetching foreign hosts or retaining signed authority', async () => {
+it.each(['png','avif'] as const)('preserves %s raster bytes and replaces published storage URLs without fetching foreign hosts or retaining signed authority', async format => {
   const source = view(); source.photoUrls = {};
-  const bytes = new Uint8Array(await readFile('public/defaults/logos/icon-192.png'));
+  const bytes = new Uint8Array(format === 'png' ? await readFile('public/defaults/logos/icon-192.png') :
+    await sharp({create:{width:2,height:2,channels:3,background:'#ffffff'}}).avif().toBuffer());
+  const mime = format === 'avif' ? 'image/avif' : 'image/png';
   const imageHash = await publicDigest(bytes), version = 'd'.repeat(64);
   const photoPath = source.rows.photos[0].storage_path;
   source.config.customMap = { url: 'https://source.example/storage/v1/object/public/vault-public/map.png',
@@ -29,10 +32,10 @@ it('preserves public raster bytes and replaces published storage URLs without fe
   let downloads = 0;
   const refs = await prepareNativeMedia(source, 'https://api-fixture.run.app', async (_bucket, path, photo) => {
     expect(path === photoPath ? photo : null).toBe(photo);
-    return { version, type: 'image/png', bytes: bytes.length, hosts: ['source.example'] };
+    return { version, type: mime, bytes: bytes.length, hosts: ['source.example'] };
   }, writer, async input => {
     downloads++; expect(new URL(String(input)).host).toBe('api-fixture.run.app');
-    return new Response(new Uint8Array(bytes), { headers: { 'content-type': 'image/png' } });
+    return new Response(new Uint8Array(bytes), { headers: { 'content-type': mime } });
   });
   expect(downloads).toBe(2); expect(stored.get(imageHash)).toEqual(bytes);
   expect(refs.some(ref => ref.hash === imageHash && ref.bytes === bytes.length)).toBe(true);

@@ -176,10 +176,10 @@ export class SiteDirectory extends DurableObject<Env>{
   const waiting=jobs.filter(j=>!j.ready&&j.deadline>Date.now());
   if(waiting.length){this.phase('waiting-writer');await this.ctx.storage.setAlarm(Math.min(...waiting.map(j=>j.deadline))+50);return;}
   this.phase('close-intents');
-  const sql=this.sql();const closed=await sql`SELECT edge.close_intents(${jobs.map(j=>j.nonce)}::uuid[],${jobs.map(j=>j.deadline)}::bigint[],${jobs.map(j=>!!j.ready)}::boolean[]) ok`;if(closed[0]?.ok!==true)throw Error('Lease was renewed');
+  const closed=await this.sql()`SELECT edge.close_intents(${jobs.map(j=>j.nonce)}::uuid[],${jobs.map(j=>j.deadline)}::bigint[],${jobs.map(j=>!!j.ready)}::boolean[]) ok`;if(closed[0]?.ok!==true)throw Error('Lease was renewed');
   if(this.ctx.storage.sql.exec("DELETE FROM faults WHERE stage='after-commit' RETURNING stage").toArray().length)throw Error('Injected postcommit failure');
   this.phase('capture');
-  const rows=await sql`SELECT edge.capture_publication() publication`;
+  const rows=await this.sql()`SELECT edge.capture_publication() publication`;
   let raw=rows[0]?.publication;
   let nativeData:Awaited<ReturnType<typeof readNativePreparation>>|null=null;
   if(this.env.NATIVE_PUBLICATION_ENABLED==='true'&&raw?.snapshot){
@@ -218,7 +218,7 @@ export class SiteDirectory extends DurableObject<Env>{
     for(const m of prepared.snapshot.media)if(!(await this.env.MEDIA.head('edge-projected/'+m.id)))throw Error('Missing durable media');
    }
    this.phase('body-and-pointer');
-   if(nativeData){const final=await sql`SELECT edge.capture_publication() publication`;if(final[0]?.publication?.revision!==rev||final[0]?.publication?.openIntents!==0)throw Error('Native source changed before publication');}
+   if(nativeData){const final=await this.sql()`SELECT edge.capture_publication() publication`;if(final[0]?.publication?.revision!==rev||final[0]?.publication?.openIntents!==0)throw Error('Native source changed before publication');}
    phases=await this.property(prepared.property).install(JSON.stringify(prepared));
   }
   this.phase('binding');

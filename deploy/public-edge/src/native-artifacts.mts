@@ -56,14 +56,24 @@ export async function nativeArtifactAdmin(req: Request, env: Env): Promise<Respo
     for (const ref of refs as Array<NativeArtifact & { path: string }>) {
       if (!ref || nativeStaticPath(ref.path) !== ref.path || artifactTypeForPath(ref.path) !== ref.type ||
           !artifactHash.test(ref.hash) || !Number.isSafeInteger(ref.bytes) || ref.bytes <= 0 || ref.bytes > 16_000_000) return reply(400);
+    }
+    // Bound concurrent R2 operations. Serial round trips for an entire build
+    // otherwise keep a cold publisher open unnecessarily long.
+    const register = async (ref: NativeArtifact & { path: string }): Promise<{ error?: number; missing?: string }> => {
       const key = await staticKey(ref.path), old = await env.MEDIA.get(key);
-      if (old && await old.text() !== canonicalPublic(ref)) return reply(409);
+      if (old && await old.text() !== canonicalPublic(ref)) return { error: 409 };
       const blob = await env.MEDIA.head(blobKey(ref.hash));
-      if (!blob) { missing.push(ref.hash); continue; }
-      if (blob.size !== ref.bytes || blob.httpMetadata?.contentType !== ref.type) return reply(409);
+      if (!blob) return { missing: ref.hash };
+      if (blob.size !== ref.bytes || blob.httpMetadata?.contentType !== ref.type) return { error: 409 };
       if (!old) await env.MEDIA.put(key, canonicalPublic(ref), { onlyIf: { etagDoesNotMatch: '*' }, httpMetadata: { contentType: 'application/json' } });
       const mapping = await env.MEDIA.get(key);
-      if (!mapping || await mapping.text() !== canonicalPublic(ref)) return reply(409);
+      if (!mapping || await mapping.text() !== canonicalPublic(ref)) return { error: 409 };
+      return {};
+    };
+    for (let at = 0; at < refs.length; at += 6) {
+      const batch = await Promise.all((refs as Array<NativeArtifact & { path: string }>).slice(at, at + 6).map(register));
+      const error = batch.find(result => result.error); if (error) return reply(error.error!);
+      missing.push(...batch.flatMap(result => result.missing ? [result.missing] : []));
     }
     return reply(200, JSON.stringify(missing), { 'content-type': 'application/json' });
   }

@@ -29,5 +29,12 @@ export async function POST(request: Request) {
     const body = JSON.stringify(prepared);
     if (Buffer.byteLength(body) > 12_000_000) throw Error('Native publication exceeds bound');
     return new Response(body, { headers: { ...headers, 'content-type': 'application/json' } });
-  } catch { return new Response(null, { status: 503, headers: { ...headers, 'x-native-stage': stage } }); }
+  } catch (error) {
+    const reasons: Record<string,string> = { 'Artifact storage failed':'artifact-storage', 'Static registration failed':'static-registration',
+      'Media changed during capture':'media-changed', 'Invalid public raster':'media-format', 'Artifact source lookup failed':'media-source',
+      'Public source changed during preparation':'source-changed', 'Unattested public render':'render-attestation',
+      'Public render ticket expired or unused':'render-ticket', 'Stateful publisher render rejected':'render-cookie' };
+    return new Response(null, { status: 503, headers: { ...headers, 'x-native-stage': stage,
+      'x-native-reason': error instanceof Error ? reasons[error.message] ?? 'unavailable' : 'unavailable' } });
+  }
 }
