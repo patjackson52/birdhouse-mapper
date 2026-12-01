@@ -1,0 +1,760 @@
+{
+  "status": "complete",
+  "site": "https://www.fairbankseagle.org",
+  "runtimeSource": "c969562f1fb083049f63d8734a5251c2d8f77c48",
+  "mergeCommit": "cfe98017c14e3e72b151c91c486976e26aba8f4f",
+  "webRevision": "fairbanks-production-00004-lp2",
+  "workerVersion": "852ffd36-dad1-401f-9be7-ca9bd8f0518e",
+  "build": "c_tlfiwTJJ9RXi2z2FWxP",
+  "publicRevision": "4",
+  "apiRevision": "fairbanks-compat-production-00003-ctc",
+  "warm": [
+    {
+      "label": "anonymous",
+      "path": "/",
+      "mobile4g": false,
+      "ttfbMs": 490,
+      "currentMatchedDocumentReadinessMs": 1312,
+      "controlsReadyAtMs": null,
+      "freshIdentityResponseMs": null,
+      "documents": 1,
+      "apiRequests": 0,
+      "accountDbOpens": 0
+    },
+    {
+      "label": "anonymous",
+      "path": "/map",
+      "mobile4g": false,
+      "ttfbMs": 744,
+      "currentMatchedDocumentReadinessMs": 1787,
+      "controlsReadyAtMs": null,
+      "freshIdentityResponseMs": null,
+      "documents": 1,
+      "apiRequests": 0,
+      "accountDbOpens": 0
+    },
+    {
+      "label": "anonymous",
+      "path": "/",
+      "mobile4g": true,
+      "ttfbMs": 403,
+      "currentMatchedDocumentReadinessMs": 10364,
+      "controlsReadyAtMs": null,
+      "freshIdentityResponseMs": null,
+      "documents": 1,
+      "apiRequests": 0,
+      "accountDbOpens": 0
+    },
+    {
+      "label": "anonymous",
+      "path": "/map",
+      "mobile4g": true,
+      "ttfbMs": 711,
+      "currentMatchedDocumentReadinessMs": 4954,
+      "controlsReadyAtMs": null,
+      "freshIdentityResponseMs": null,
+      "documents": 1,
+      "apiRequests": 0,
+      "accountDbOpens": 0
+    },
+    {
+      "label": "expired",
+      "path": "/",
+      "mobile4g": false,
+      "ttfbMs": 1191,
+      "currentMatchedDocumentReadinessMs": 2340,
+      "controlsReadyAtMs": null,
+      "freshIdentityResponseMs": null,
+      "documents": 1,
+      "apiRequests": 1,
+      "accountDbOpens": 0
+    },
+    {
+      "label": "expired",
+      "path": "/map",
+      "mobile4g": false,
+      "ttfbMs": 493,
+      "currentMatchedDocumentReadinessMs": 1787,
+      "controlsReadyAtMs": null,
+      "freshIdentityResponseMs": null,
+      "documents": 1,
+      "apiRequests": 1,
+      "accountDbOpens": 0
+    },
+    {
+      "label": "harmless",
+      "path": "/",
+      "mobile4g": false,
+      "ttfbMs": 666,
+      "currentMatchedDocumentReadinessMs": 1820,
+      "controlsReadyAtMs": null,
+      "freshIdentityResponseMs": null,
+      "documents": 1,
+      "apiRequests": 0,
+      "accountDbOpens": 0
+    },
+    {
+      "label": "harmless",
+      "path": "/map",
+      "mobile4g": false,
+      "ttfbMs": 645,
+      "currentMatchedDocumentReadinessMs": 1423,
+      "controlsReadyAtMs": null,
+      "freshIdentityResponseMs": null,
+      "documents": 1,
+      "apiRequests": 0,
+      "accountDbOpens": 0
+    },
+    {
+      "label": "member",
+      "path": "/",
+      "mobile4g": false,
+      "ttfbMs": 386,
+      "currentMatchedDocumentReadinessMs": 1232,
+      "controlsReadyAtMs": 7089,
+      "freshIdentityResponseMs": 2285,
+      "documents": 1,
+      "apiRequests": 29,
+      "accountDbOpens": 0
+    },
+    {
+      "label": "member",
+      "path": "/map",
+      "mobile4g": false,
+      "ttfbMs": 371,
+      "currentMatchedDocumentReadinessMs": 1312,
+      "controlsReadyAtMs": 6139,
+      "freshIdentityResponseMs": 2347,
+      "documents": 1,
+      "apiRequests": 29,
+      "accountDbOpens": 0
+    },
+    {
+      "label": "member",
+      "path": "/",
+      "mobile4g": true,
+      "ttfbMs": 512,
+      "currentMatchedDocumentReadinessMs": 11196,
+      "controlsReadyAtMs": 11449,
+      "freshIdentityResponseMs": 6910,
+      "documents": 1,
+      "apiRequests": 21,
+      "accountDbOpens": 0
+    },
+    {
+      "label": "member",
+      "path": "/map",
+      "mobile4g": true,
+      "ttfbMs": 359,
+      "currentMatchedDocumentReadinessMs": 4768,
+      "controlsReadyAtMs": 9159,
+      "freshIdentityResponseMs": 5492,
+      "documents": 1,
+      "apiRequests": 29,
+      "accountDbOpens": 0
+    },
+    {
+      "label": "setup",
+      "path": "/",
+      "mobile4g": false,
+      "ttfbMs": 657,
+      "currentMatchedDocumentReadinessMs": 1764,
+      "controlsReadyAtMs": null,
+      "freshIdentityResponseMs": null,
+      "documents": 1,
+      "apiRequests": 0,
+      "accountDbOpens": 0
+    },
+    {
+      "label": "setup",
+      "path": "/map",
+      "mobile4g": false,
+      "ttfbMs": 644,
+      "currentMatchedDocumentReadinessMs": 1621,
+      "controlsReadyAtMs": null,
+      "freshIdentityResponseMs": null,
+      "documents": 1,
+      "apiRequests": 0,
+      "accountDbOpens": 0
+    }
+  ],
+  "accountTimingMeaning": "observed-by upper bound after public readiness",
+  "browser": "Chromium145",
+  "mobileEmulation": {
+    "device": "Pixel7",
+    "latencyMs": 150,
+    "downloadMbps": 1.6,
+    "uploadKbps": 750,
+    "cpuSlowdown": 4
+  },
+  "cookieDocumentChecks": 10,
+  "privateFileChecks": {
+    "freshMemberAuthVerified": true,
+    "publicFileHashVerified": true,
+    "privatePublicPathDenied": true,
+    "privateAnonymousDenied": true,
+    "privateNonmemberDenied": true,
+    "privateMemberHashVerified": true,
+    "privateSignedHashVerified": true,
+    "privateNoStoreVerified": true,
+    "businessRowsChanged": false
+  },
+  "stagingCleanup": {
+    "originalTenUpdatesUnchanged": true,
+    "activeOriginalUpdates": 0,
+    "ownedFixtureManifestRemoved": true
+  },
+  "appTests": {
+    "filesPassed": 259,
+    "testsPassed": 1792
+  },
+  "e2e": {
+    "passed": 74,
+    "skipped": 7
+  },
+  "lastIntentionalWarmRequestUtc": "2026-12-01T08:06:31.008Z",
+  "naturalIdle": {
+    "beforeAnonymous": {
+      "observedAtUtc": "2026-12-01T08:27:42.916Z",
+      "appActive": 0,
+      "appIdle": 0,
+      "apiActive": 0,
+      "apiIdle": 0,
+      "databaseIdle": true,
+      "databaseActive": false,
+      "databaseMinCU": 0.25,
+      "databaseMaxCU": 2,
+      "commonZeroUtc": "2026-12-01T08:27:00.000Z",
+      "suspendFinishedUtc": "2026-12-01T08:27:01Z",
+      "coldReady": true,
+      "servicesAtZero": true,
+      "otherRevisionsDrained": true,
+      "latestGauges": {
+        "webactive": {
+          "sampleUtc": "2026-12-01T08:27:00.000Z",
+          "count": 0
+        },
+        "webidle": {
+          "sampleUtc": "2026-12-01T08:27:00.000Z",
+          "count": 0
+        },
+        "apiactive": {
+          "sampleUtc": "2026-12-01T08:27:00.000Z",
+          "count": 0
+        },
+        "apiidle": {
+          "sampleUtc": "2026-12-01T08:27:00.000Z",
+          "count": 0
+        }
+      },
+      "lastPositiveRequestEndUtc": "2026-12-01T08:07:00.000Z",
+      "firstControlledRequestUtc": null,
+      "boundaryBackfill": null,
+      "instanceStarts": [
+        {
+          "at": "2026-12-01T07:54:30.687969Z",
+          "role": "web",
+          "reason": "autoscaling"
+        },
+        {
+          "at": "2026-12-01T07:54:33.377636Z",
+          "role": "api",
+          "reason": "autoscaling"
+        },
+        {
+          "at": "2026-12-01T07:55:57.292455Z",
+          "role": "web",
+          "reason": "other"
+        }
+      ],
+      "databaseOperations": [
+        {
+          "action": "start_compute",
+          "status": "finished",
+          "start": "2026-12-01T07:54:36Z",
+          "finish": "2026-12-01T07:54:36Z"
+        },
+        {
+          "action": "suspend_compute",
+          "status": "finished",
+          "start": "2026-12-01T08:27:00Z",
+          "finish": "2026-12-01T08:27:01Z"
+        }
+      ],
+      "routes": {
+        "web": {
+          "revision": "fairbanks-production-00004-lp2",
+          "ingress": "INGRESS_TRAFFIC_ALL",
+          "expectedIngress": true,
+          "ready": true
+        },
+        "api": {
+          "revision": "fairbanks-compat-production-00003-ctc",
+          "ingress": "INGRESS_TRAFFIC_ALL",
+          "expectedIngress": true,
+          "ready": true
+        }
+      }
+    },
+    "afterAnonymous": {
+      "observedAtUtc": "2026-12-01T08:30:21.720Z",
+      "appActive": 0,
+      "appIdle": 0,
+      "apiActive": 0,
+      "apiIdle": 0,
+      "databaseIdle": true,
+      "databaseActive": false,
+      "databaseMinCU": 0.25,
+      "databaseMaxCU": 2,
+      "commonZeroUtc": "2026-12-01T08:28:00.000Z",
+      "suspendFinishedUtc": "2026-12-01T08:27:01Z",
+      "coldReady": true,
+      "servicesAtZero": true,
+      "otherRevisionsDrained": true,
+      "latestGauges": {
+        "webactive": {
+          "sampleUtc": "2026-12-01T08:28:00.000Z",
+          "count": 0
+        },
+        "webidle": {
+          "sampleUtc": "2026-12-01T08:28:00.000Z",
+          "count": 0
+        },
+        "apiactive": {
+          "sampleUtc": "2026-12-01T08:29:00.000Z",
+          "count": 0
+        },
+        "apiidle": {
+          "sampleUtc": "2026-12-01T08:29:00.000Z",
+          "count": 0
+        }
+      },
+      "lastPositiveRequestEndUtc": "2026-12-01T08:07:00.000Z",
+      "firstControlledRequestUtc": "2026-12-01T08:27:59.875Z",
+      "boundaryBackfill": {
+        "lastCommonZeroBeforeRequestUtc": "2026-12-01T08:27:00.000Z",
+        "lastPositiveCompletedIntervalBeforeRequestUtc": "2026-12-01T08:07:00.000Z",
+        "firstPositiveCompletedIntervalOverlappingOrAfterRequestUtc": null
+      },
+      "instanceStarts": [
+        {
+          "at": "2026-12-01T07:54:30.687969Z",
+          "role": "web",
+          "reason": "autoscaling"
+        },
+        {
+          "at": "2026-12-01T07:54:33.377636Z",
+          "role": "api",
+          "reason": "autoscaling"
+        },
+        {
+          "at": "2026-12-01T07:55:57.292455Z",
+          "role": "web",
+          "reason": "other"
+        }
+      ],
+      "databaseOperations": [
+        {
+          "action": "start_compute",
+          "status": "finished",
+          "start": "2026-12-01T07:54:36Z",
+          "finish": "2026-12-01T07:54:36Z"
+        },
+        {
+          "action": "suspend_compute",
+          "status": "finished",
+          "start": "2026-12-01T08:27:00Z",
+          "finish": "2026-12-01T08:27:01Z"
+        }
+      ],
+      "routes": {
+        "web": {
+          "revision": "fairbanks-production-00004-lp2",
+          "ingress": "INGRESS_TRAFFIC_ALL",
+          "expectedIngress": true,
+          "ready": true
+        },
+        "api": {
+          "revision": "fairbanks-compat-production-00003-ctc",
+          "ingress": "INGRESS_TRAFFIC_ALL",
+          "expectedIngress": true,
+          "ready": true
+        }
+      }
+    },
+    "afterMember": {
+      "observedAtUtc": "2026-12-01T08:33:28.923Z",
+      "appActive": null,
+      "appIdle": null,
+      "apiActive": null,
+      "apiIdle": null,
+      "databaseIdle": false,
+      "databaseActive": true,
+      "databaseMinCU": 0.25,
+      "databaseMaxCU": 2,
+      "commonZeroUtc": "2026-12-01T08:28:00.000Z",
+      "suspendFinishedUtc": "2026-12-01T08:27:01Z",
+      "coldReady": false,
+      "servicesAtZero": false,
+      "otherRevisionsDrained": true,
+      "latestGauges": {
+        "webactive": {
+          "sampleUtc": "2026-12-01T08:28:00.000Z",
+          "count": 0
+        },
+        "webidle": {
+          "sampleUtc": "2026-12-01T08:28:00.000Z",
+          "count": 0
+        },
+        "apiactive": {
+          "sampleUtc": "2026-12-01T08:33:00.000Z",
+          "count": 1
+        },
+        "apiidle": {
+          "sampleUtc": "2026-12-01T08:33:00.000Z",
+          "count": 0
+        }
+      },
+      "lastPositiveRequestEndUtc": "2026-12-01T08:32:00.000Z",
+      "firstControlledRequestUtc": "2026-12-01T08:30:55.465Z",
+      "boundaryBackfill": {
+        "lastCommonZeroBeforeRequestUtc": "2026-12-01T08:28:00.000Z",
+        "lastPositiveCompletedIntervalBeforeRequestUtc": "2026-12-01T08:07:00.000Z",
+        "firstPositiveCompletedIntervalOverlappingOrAfterRequestUtc": "2026-12-01T08:32:00.000Z"
+      },
+      "instanceStarts": [
+        {
+          "at": "2026-12-01T07:54:30.687969Z",
+          "role": "web",
+          "reason": "autoscaling"
+        },
+        {
+          "at": "2026-12-01T07:54:33.377636Z",
+          "role": "api",
+          "reason": "autoscaling"
+        },
+        {
+          "at": "2026-12-01T07:55:57.292455Z",
+          "role": "web",
+          "reason": "other"
+        },
+        {
+          "at": "2026-12-01T08:30:56.698428Z",
+          "role": "api",
+          "reason": "autoscaling"
+        }
+      ],
+      "databaseOperations": [
+        {
+          "action": "start_compute",
+          "status": "finished",
+          "start": "2026-12-01T07:54:36Z",
+          "finish": "2026-12-01T07:54:36Z"
+        },
+        {
+          "action": "suspend_compute",
+          "status": "finished",
+          "start": "2026-12-01T08:27:00Z",
+          "finish": "2026-12-01T08:27:01Z"
+        },
+        {
+          "action": "start_compute",
+          "status": "finished",
+          "start": "2026-12-01T08:30:59Z",
+          "finish": "2026-12-01T08:31:02Z"
+        }
+      ],
+      "routes": {
+        "web": {
+          "revision": "fairbanks-production-00004-lp2",
+          "ingress": "INGRESS_TRAFFIC_ALL",
+          "expectedIngress": true,
+          "ready": true
+        },
+        "api": {
+          "revision": "fairbanks-compat-production-00003-ctc",
+          "ingress": "INGRESS_TRAFFIC_ALL",
+          "expectedIngress": true,
+          "ready": true
+        }
+      }
+    },
+    "visits": [
+      {
+        "target": "production",
+        "label": "anonymous",
+        "path": "/",
+        "mobile4g": false,
+        "authHeldUntilPublicReady": false,
+        "firstRequestUtc": "2026-12-01T08:27:59.875Z",
+        "ttfbMs": 1036,
+        "marksMs": {
+          "headline": 1402,
+          "navigation": 1402,
+          "visual": 2116,
+          "landing": 2116
+        },
+        "currentMatchedDocumentReadinessMs": 2199,
+        "current": {
+          "revision": "4",
+          "build": "c_tlfiwTJJ9RXi2z2FWxP"
+        },
+        "documentRevision": "4",
+        "documents": 1,
+        "apiRequests": 0,
+        "firstApiRequestMs": null,
+        "freshIdentityResponseMs": null,
+        "authDenials": 0,
+        "authRequestsSettled": true,
+        "controlsReadyAtMs": null,
+        "accountDbOpens": 0,
+        "userControls": false,
+        "markerCount": 0,
+        "tileCoverage": 0
+      },
+      {
+        "target": "production",
+        "label": "anonymous",
+        "path": "/map",
+        "mobile4g": false,
+        "authHeldUntilPublicReady": false,
+        "firstRequestUtc": "2026-12-01T08:28:03.115Z",
+        "ttfbMs": 902,
+        "marksMs": {
+          "map": 1619,
+          "markers": 1619,
+          "tiles": 1780,
+          "mapReady": 1780
+        },
+        "currentMatchedDocumentReadinessMs": 1821,
+        "current": {
+          "revision": "4",
+          "build": "c_tlfiwTJJ9RXi2z2FWxP"
+        },
+        "documentRevision": "4",
+        "documents": 1,
+        "apiRequests": 0,
+        "firstApiRequestMs": null,
+        "freshIdentityResponseMs": null,
+        "authDenials": 0,
+        "authRequestsSettled": true,
+        "controlsReadyAtMs": null,
+        "accountDbOpens": 0,
+        "userControls": false,
+        "markerCount": 7,
+        "tileCoverage": 6
+      },
+      {
+        "target": "production",
+        "label": "setup",
+        "path": "/",
+        "mobile4g": false,
+        "authHeldUntilPublicReady": false,
+        "firstRequestUtc": "2026-12-01T08:28:06.788Z",
+        "ttfbMs": 541,
+        "marksMs": {
+          "headline": 868,
+          "navigation": 869,
+          "visual": 1512,
+          "landing": 1512
+        },
+        "currentMatchedDocumentReadinessMs": 1512,
+        "current": {
+          "revision": "4",
+          "build": "c_tlfiwTJJ9RXi2z2FWxP"
+        },
+        "documentRevision": "4",
+        "documents": 1,
+        "apiRequests": 0,
+        "firstApiRequestMs": null,
+        "freshIdentityResponseMs": null,
+        "authDenials": 0,
+        "authRequestsSettled": true,
+        "controlsReadyAtMs": null,
+        "accountDbOpens": 0,
+        "userControls": false,
+        "markerCount": 0,
+        "tileCoverage": 0
+      },
+      {
+        "target": "production",
+        "label": "setup",
+        "path": "/map",
+        "mobile4g": false,
+        "authHeldUntilPublicReady": false,
+        "firstRequestUtc": "2026-12-01T08:28:09.362Z",
+        "ttfbMs": 777,
+        "marksMs": {
+          "map": 1450,
+          "markers": 1450,
+          "tiles": 1601,
+          "mapReady": 1601
+        },
+        "currentMatchedDocumentReadinessMs": 2009,
+        "current": {
+          "revision": "4",
+          "build": "c_tlfiwTJJ9RXi2z2FWxP"
+        },
+        "documentRevision": "4",
+        "documents": 1,
+        "apiRequests": 0,
+        "firstApiRequestMs": null,
+        "freshIdentityResponseMs": null,
+        "authDenials": 0,
+        "authRequestsSettled": true,
+        "controlsReadyAtMs": null,
+        "accountDbOpens": 0,
+        "userControls": false,
+        "markerCount": 7,
+        "tileCoverage": 9
+      },
+      {
+        "target": "production",
+        "label": "harmless",
+        "path": "/",
+        "mobile4g": false,
+        "authHeldUntilPublicReady": false,
+        "firstRequestUtc": "2026-12-01T08:28:13.185Z",
+        "ttfbMs": 827,
+        "marksMs": {
+          "headline": 1138,
+          "navigation": 1138,
+          "visual": 1824,
+          "landing": 1824
+        },
+        "currentMatchedDocumentReadinessMs": 1824,
+        "current": {
+          "revision": "4",
+          "build": "c_tlfiwTJJ9RXi2z2FWxP"
+        },
+        "documentRevision": "4",
+        "documents": 1,
+        "apiRequests": 0,
+        "firstApiRequestMs": null,
+        "freshIdentityResponseMs": null,
+        "authDenials": 0,
+        "authRequestsSettled": true,
+        "controlsReadyAtMs": null,
+        "accountDbOpens": 0,
+        "userControls": false,
+        "markerCount": 0,
+        "tileCoverage": 0
+      },
+      {
+        "target": "production",
+        "label": "harmless",
+        "path": "/map",
+        "mobile4g": false,
+        "authHeldUntilPublicReady": false,
+        "firstRequestUtc": "2026-12-01T08:28:16.068Z",
+        "ttfbMs": 823,
+        "marksMs": {
+          "map": 1579,
+          "markers": 1579,
+          "tiles": 1737,
+          "mapReady": 1737
+        },
+        "currentMatchedDocumentReadinessMs": 2199,
+        "current": {
+          "revision": "4",
+          "build": "c_tlfiwTJJ9RXi2z2FWxP"
+        },
+        "documentRevision": "4",
+        "documents": 1,
+        "apiRequests": 0,
+        "firstApiRequestMs": null,
+        "freshIdentityResponseMs": null,
+        "authDenials": 0,
+        "authRequestsSettled": true,
+        "controlsReadyAtMs": null,
+        "accountDbOpens": 0,
+        "userControls": false,
+        "markerCount": 7,
+        "tileCoverage": 7
+      },
+      {
+        "target": "production",
+        "label": "member",
+        "path": "/",
+        "mobile4g": false,
+        "authHeldUntilPublicReady": false,
+        "firstRequestUtc": "2026-12-01T08:30:55.465Z",
+        "ttfbMs": 528,
+        "marksMs": {
+          "headline": 953,
+          "navigation": 953,
+          "visual": 1632,
+          "landing": 1632
+        },
+        "currentMatchedDocumentReadinessMs": 1632,
+        "current": {
+          "revision": "4",
+          "build": "c_tlfiwTJJ9RXi2z2FWxP"
+        },
+        "documentRevision": "4",
+        "documents": 1,
+        "apiRequests": 29,
+        "firstApiRequestMs": 1048,
+        "freshIdentityResponseMs": 15475,
+        "authDenials": 0,
+        "authRequestsSettled": true,
+        "controlsReadyAtMs": 20026,
+        "accountDbOpens": 0,
+        "userControls": true,
+        "markerCount": 0,
+        "tileCoverage": 0
+      },
+      {
+        "target": "production",
+        "label": "member",
+        "path": "/map",
+        "mobile4g": false,
+        "authHeldUntilPublicReady": false,
+        "firstRequestUtc": "2026-12-01T08:31:15.538Z",
+        "ttfbMs": 878,
+        "marksMs": {
+          "map": 1661,
+          "markers": 1661,
+          "tiles": 1826,
+          "mapReady": 1826
+        },
+        "currentMatchedDocumentReadinessMs": 1826,
+        "current": {
+          "revision": "4",
+          "build": "c_tlfiwTJJ9RXi2z2FWxP"
+        },
+        "documentRevision": "4",
+        "documents": 1,
+        "apiRequests": 29,
+        "firstApiRequestMs": 1353,
+        "freshIdentityResponseMs": 7500,
+        "authDenials": 0,
+        "authRequestsSettled": false,
+        "controlsReadyAtMs": 11195,
+        "accountDbOpens": 0,
+        "userControls": true,
+        "markerCount": 7,
+        "tileCoverage": 7
+      }
+    ],
+    "measurementLimits": [
+      "One natural production idle window; fresh isolated browser contexts on one Mac/network.",
+      "Following member map visit is after the first member homepage API wake, not an independent cold trial.",
+      "controlsReadyAtMs is an observed-by upper bound sampled after public readiness.",
+      "Post-anonymous literal zero gauge timestamps are web08:28/API08:29; absence of subsequent web zero samples is corroborated by no new starts or request deltas.",
+      "An extra08:31:18 observation overlaps member traffic and is not an anonymous failure."
+    ]
+  },
+  "finalPublication": {
+    "b": {
+      "pending": false,
+      "jobs": 0,
+      "recoveryFailures": 0
+    },
+    "production": {
+      "pending": false,
+      "jobs": 0,
+      "recoveryFailures": 0
+    }
+  }
+}

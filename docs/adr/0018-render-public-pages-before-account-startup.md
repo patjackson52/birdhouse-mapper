@@ -4,6 +4,8 @@
 
 Accepted November 30, 2026, for the user's request to fix and verify slow regular-browser production visits end to end. Deployment and measured acceptance are recorded separately; acceptance of this decision does not certify a latency target.
 
+Release and measured acceptance: [public browsing/account startup results](../../memory/procedures/fairbanks-public-account-results.md).
+
 ## Context
 
 ADR0016's prepared original interface bypassed sleeping services for anonymous requests. Ordinary cookies, including a retained sign-in session, selected the live origin instead. A client-side cookie check also reloaded prepared pages. Production API startup samples near a reported twenty-second visit averaged 14.4 seconds. Previous anonymous staging evidence did not cover this regular-browser path. See [the diagnosis](../../memory/procedures/fairbanks-production-load-diagnosis.md).

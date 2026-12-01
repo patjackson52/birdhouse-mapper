@@ -85,4 +85,8 @@ Raw captures and metadata remain on the encrypted operator volume. No cookies,
 tokens, private rows, object names or connection strings are recorded here.
 
 Implementation decision: [ADR0018](../../docs/adr/0018-render-public-pages-before-account-startup.md).
-Deployment and measured verification are a separate completion gate.
+Implementation and production rollout are recorded in
+[public browsing/account startup acceptance](fairbanks-public-account-results.md).
+That report records completed functional checks and separates warm observations
+from the passed provider-backed idle check, including remaining account/mobile
+latency limits.
