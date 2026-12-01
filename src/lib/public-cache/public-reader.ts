@@ -100,13 +100,27 @@ export function createAnonymousReadClient(api: string, anonKey: string, transpor
       const url = new URL(request.url);
       const table = url.pathname.replace('/rest/v1/', '');
       const related = ['properties', 'orgs', 'knowledge_items', 'knowledge_attachments',
-        'maintenance_projects', 'maintenance_project_items', 'geo_layers', 'geo_layer_properties', 'rpc/get_author_cards'];
-      if (url.origin !== origin.origin || request.method !== 'GET' ||
-          !(Object.hasOwn(publicColumns, table) || related.includes(table)) ||
+        'maintenance_projects', 'maintenance_project_items', 'geo_layers', 'geo_layer_properties'];
+      const authorCards = request.method === 'POST' && request.url === origin.origin + '/rest/v1/rpc/get_author_cards';
+      const tableRead = request.method === 'GET' && (Object.hasOwn(publicColumns, table) || related.includes(table));
+      if (url.origin !== origin.origin || !(tableRead || authorCards) ||
           !url.pathname.startsWith('/rest/v1/') || request.headers.has('cookie') ||
           request.headers.get('authorization') !== 'Bearer ' + anonKey ||
           request.headers.get('apikey') !== anonKey) throw Error('Public reader request boundary rejected');
-      const response = await transport(request, {
+      let forwarded = request;
+      if (authorCards) {
+        // This audited STABLE RPC is the only POST read. A queried GET would
+        // acquire a gateway publication intent and recursively fence capture.
+        if (!/^application\/json(?:;|$)/i.test(request.headers.get('content-type') ?? '')) throw Error('Invalid public attribution request');
+        const body = await (await boundedResponse(new Response(request.body, { headers: request.headers }), 400_000)).text();
+        const args: unknown = JSON.parse(body);
+        if (!isRecord(args) || Object.keys(args).length !== 2 || typeof args.p_org_id !== 'string' || !uuid.test(args.p_org_id) ||
+            !Array.isArray(args.p_user_ids) || args.p_user_ids.length < 1 || args.p_user_ids.length > 10_000 ||
+            args.p_user_ids.some(value => typeof value !== 'string' || !uuid.test(value)) ||
+            new Set(args.p_user_ids).size !== args.p_user_ids.length) throw Error('Invalid public attribution request');
+        forwarded = new Request(request, { body });
+      }
+      const response = await transport(forwarded, {
         credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
       });
       if (response.redirected || response.headers.has('set-cookie')) throw Error('Stateful public response rejected');

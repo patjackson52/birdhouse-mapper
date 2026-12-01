@@ -81,7 +81,11 @@ describe('selected account detail RLS loader', () => {
   it('fetches selected photos lazily with no-store and fixed auth instead of a public alias', async () => {
     const detail = await loadSelectedAccountDetail(input);
     const signal = new AbortController().signal;
-    expect(await detail.media.readPhoto('authorized-only/photo.png', signal)).toBeInstanceOf(Blob);
+    const photo = await detail.media.readPhoto('authorized-only/photo.png', signal);
+    // fetch's Blob and jsdom's Blob can belong to different realms (Node22).
+    expect(photo.type).toBe('image/png');
+    expect(photo.size).toBe(3);
+    expect(Array.from(new Uint8Array(await photo.arrayBuffer()))).toEqual([1, 2, 3]);
     expect(mock.fetch).toHaveBeenCalledWith(api + '/storage/v1/object/public/vault-public/authorized-only/photo.png', {
       signal, cache: 'no-store', credentials: 'omit', redirect: 'error', headers: { Authorization: 'Bearer ' + token, apikey: 'synthetic-public-key' },
     });

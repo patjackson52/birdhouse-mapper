@@ -144,7 +144,7 @@ export async function readRelatedPublicData(api: string, anon: string, scope: Pu
   const userIds = Array.from(new Set(base.item_updates.map(row => row.created_by).filter((value): value is string => typeof value === 'string')));
   const authorCards: AuthorCard[] = [];
   if (userIds.length) {
-    const result = await client.rpc('get_author_cards', { p_org_id: scope.orgId, p_user_ids: userIds }, { get: true });
+    const result = await client.rpc('get_author_cards', { p_org_id: scope.orgId, p_user_ids: userIds });
     if (result.error || !Array.isArray(result.data)) throw Error('Public attribution unavailable');
     for (const row of result.data) {
       if (!isRecord(row) || !userIds.includes(uuid(row.id))) throw Error('Unscoped author card');
