@@ -17,7 +17,7 @@ function enabled() {
   state.auth.mockImplementation(async () => ({ data: { user: state.user } }));
   state.from.mockReturnValue({ select: () => ({ eq: () => ({ is: () => ({ maybeSingle: state.profile }) }) }) });
   state.profile.mockResolvedValue({ data: { id: 'fixture', is_temporary: false }, error: null });
-  state.rpc.mockResolvedValue({ data: [], error: null });
+  state.rpc.mockResolvedValue({ data: null, error: null });
   state.query.mockResolvedValue([{ data: { eligible: false, openIntents: 0 } }]);
 }
 afterEach(() => { vi.unstubAllEnvs(); state.user = null; Object.values(state).forEach(v => { if (vi.isMockFunction(v)) v.mockReset(); }); });
@@ -33,14 +33,14 @@ it('checks fresh eligibility and open intents for anonymous live variants', asyn
 });
 it('allows a freshly verified member of the fixed property, including protected live views', async () => {
   enabled(); state.user = { id: 'fixture' };
-  state.rpc.mockResolvedValue({ data: [propertyId], error: null });
+  state.rpc.mockResolvedValue({ data: { canSave: true, expiresAt: Date.now() + 60_000 }, error: null });
   expect(await originalUiLiveAccess()).toEqual({ user: state.user, restricted: false });
-  expect(state.rpc).toHaveBeenCalledWith('user_accessible_property_ids', { p_user_id: 'fixture' }, { get: true });
+  expect(state.rpc).toHaveBeenCalledWith('offline_field_scope', { p_property_id: propertyId });
   expect(state.query).not.toHaveBeenCalled();
 });
 it('does not treat an account in another property/organization as private access', async () => {
   enabled(); state.user = { id: 'fixture' };
-  state.rpc.mockResolvedValue({ data: ['22222222-2222-4222-8222-222222222222'], error: null });
+  state.rpc.mockResolvedValue({ data: null, error: null });
   expect(await originalUiLiveAccess()).toEqual({ user: null, restricted: true });
   state.query.mockResolvedValue([{ data: { eligible: true, openIntents: 0 } }]);
   expect(await originalUiLiveAccess()).toEqual({ user: null, restricted: false });
@@ -49,13 +49,13 @@ it.each([null, { id: 'fixture', is_temporary: true, session_expires_at: new Date
   { id: 'fixture', is_temporary: true, session_expires_at: 'invalid' }])('denies private access for a deleted or expired profile: %j', async profile => {
   enabled(); state.user = { id: 'fixture' };
   state.profile.mockResolvedValue({ data: profile, error: null });
-  state.rpc.mockResolvedValue({ data: [propertyId], error: null });
+  state.rpc.mockResolvedValue({ data: { canSave: true, expiresAt: Date.now() + 60_000 }, error: null });
   expect(await originalUiLiveAccess()).toEqual({ user: null, restricted: true });
   expect(state.rpc).not.toHaveBeenCalled();
 });
 it('fails closed on permission errors and an absent property binding', async () => {
   enabled(); state.user = { id: 'fixture' };
-  state.rpc.mockResolvedValue({ data: [propertyId], error: { message: 'Unavailable' } });
+  state.rpc.mockResolvedValue({ data: { canSave: true, expiresAt: Date.now() + 60_000 }, error: { message: 'Unavailable' } });
   expect((await originalUiLiveAccess())?.restricted).toBe(true);
   vi.stubEnv('PUBLIC_READINESS_PROPERTY_ID', ''); state.rpc.mockClear();
   expect((await originalUiLiveAccess())?.restricted).toBe(true);

@@ -91,7 +91,7 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
   }, []);
 
   useEffect(() => {
-    if (prepared.prepared) { setCurrentUserId(account?.user?.id ?? null); return; }
+    if (prepared.prepared) { setCurrentUserId(account?.permissions.items.view ? account.user?.id ?? null : null); return; }
     let cancelled = false;
     (async () => {
       try {
@@ -105,7 +105,7 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
     return () => {
       cancelled = true;
     };
-  }, [prepared.prepared, account?.user?.id]);
+  }, [prepared.prepared, account?.user?.id, account?.permissions.items.view]);
 
   useEffect(() => {
     if (!item) {
@@ -145,7 +145,7 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
   ) => {
     const publicActor = prepared.prepared ? account?.actorKey : null;
     const publicUserId = prepared.prepared ? account?.user?.id : undefined;
-    if (prepared.prepared && (!publicActor || !publicUserId || !await account?.isCurrentActor(publicActor))) return;
+    if (prepared.prepared && (!publicActor || !publicUserId || !account?.permissions.items.view || !await account.isCurrentActor(publicActor))) return;
     track('update.delete.initiated', {
       update_id: updateId,
       role: permission.kind,

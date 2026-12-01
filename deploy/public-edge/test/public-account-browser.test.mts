@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
 import { view } from '../../../src/lib/public-cache/__tests__/fixture';
+import { needsPublicationFence } from '../../compat/gateway.mjs';
 
 declare global {
   interface Window { fixtureAuthEvent: (event: string) => void; fixtureDbOpens: string[] }
@@ -43,12 +44,18 @@ it.each([
         getSession: async () => (await fetch('/fixture/session', {credentials:'same-origin',cache:'no-store'})).json(),
         onAuthStateChange: callback => {callbacks.add(callback);return {data:{subscription:{unsubscribe:()=>callbacks.delete(callback)}}};}
       },
-      rpc: async (name,args) => (await fetch('/fixture/rpc', {method:'POST',credentials:'same-origin',cache:'no-store',
-        headers:{'content-type':'application/json'},body:JSON.stringify({name,args})})).json(),
+      rpc: async (name,args,options) => {
+        const method=options?.head?'HEAD':options?.get?'GET':'POST', path='/rest/v1/rpc/'+name;
+        const query=method!=='POST'?'?'+new URLSearchParams(args):'';
+        return (await fetch(path+query, {method,credentials:'same-origin',cache:'no-store',
+          headers:{'content-type':'application/json'},...(method==='POST'?{body:JSON.stringify(args)}:{})})).json();
+      },
       from: table => {
         const filters = new URLSearchParams({table});
+        const read=async()=> (await fetch('/fixture/query?'+filters,{credentials:'same-origin',cache:'no-store'})).json();
         const query = {select:()=>query,eq:(key,value)=>{filters.set(key,value);return query;},
-          maybeSingle:async()=> (await fetch('/fixture/query?'+filters,{credentials:'same-origin',cache:'no-store'})).json()};
+          is:(key,value)=>{filters.set(key,'is.'+String(value));return query;},
+          maybeSingle:read,then:(fulfilled,rejected)=>read().then(fulfilled,rejected)};
         return query;
       }
     };
@@ -86,6 +93,7 @@ it.each([
   const source = view(); source.rows.photos = []; source.photoUrls = { fixture: imagePath };
   const authModes = new Map<string, 'hold' | 'allow'>([[actorA, 'hold'], [actorB, 'hold']]);
   const pending: HeldAuth[] = [], authReads: Array<string | null> = [], queryTables: string[] = [], paths: string[] = [];
+  const accountRequests: Array<{ name: string; method: string; fenced: boolean }> = [];
   let documentReads = 0;
   const json = (response: HttpResponse, body: unknown) => response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(body));
   const authReply = (held: HeldAuth) => json(held.response, { data: { user: held.subject ? { id: held.subject, email: held.subject + '@fixture.invalid' } : null }, error: null });
@@ -121,15 +129,26 @@ it.each([
       const actor = subject(req.headers.cookie);
       json(res, { data: { session: actor ? { user: { id: actor }, expires_at: Math.floor(Date.now() / 1000) + 3600 } : null }, error: null }); return;
     }
-    if (path === '/fixture/rpc') {
+    if (path === '/rest/v1/rpc/check_permission' || path === '/rest/v1/rpc/offline_field_scope') {
+      const fenced = needsPublicationFence(req.url, req.method);
+      accountRequests.push({ name: path.split('/').at(-1)!, method: req.method!, fenced });
+      // Model the real gateway admission before the fake database response.
+      // A queried GET RPC would fence/hide the public view on the hosted app.
+      if (fenced) { json(res, { data: null, error: { message: 'Unexpected publication fence for account rights' } }); return; }
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
       req.on('end', () => {
         const actor = subject(req.headers.cookie);
-        const body = JSON.parse(Buffer.concat(chunks).toString()) as { name: string; args: Record<string, unknown> };
-        const scoped = body.name === 'check_permission' && actor && body.args.p_user_id === actor && body.args.p_property_id === source.property.id;
-        const allowed = scoped && body.args.p_category === 'items' && (body.args.p_action === 'view' ||
-          actor === actorA && body.args.p_action === 'create' || actor === actorB && body.args.p_action === 'delete');
+        const args = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>;
+        if (path === '/rest/v1/rpc/offline_field_scope') {
+          // Scope is fresh caller-bound authority consumed in memory. The real
+          // prepared offline provider below must still open no IndexedDB store.
+          json(res, { data: actor && args.p_property_id === source.property.id
+            ? { canSave: true, expiresAt: Date.now() + 3_600_000 } : null, error: null }); return;
+        }
+        const scoped = actor && args.p_user_id === actor && args.p_property_id === source.property.id;
+        const allowed = scoped && args.p_category === 'items' && (args.p_action === 'view' ||
+          actor === actorA && args.p_action === 'create' || actor === actorB && args.p_action === 'delete');
         json(res, { data: !!allowed, error: null });
       });
       return;
@@ -139,6 +158,9 @@ it.each([
       if (table === 'users') { json(res, { data: { is_platform_admin: false, deleted_at: null, is_temporary: false, session_expires_at: null }, error: null }); return; }
       if (table === 'org_memberships' && actor === url.searchParams.get('user_id') && url.searchParams.get('org_id') === source.property.org_id) {
         json(res, { data: { roles: { base_role: 'member', permissions: { items: { create: actor === actorA, delete: actor === actorB } } } }, error: null }); return;
+      }
+      if (table === 'temporary_access_grants' && actor === url.searchParams.get('user_id') && url.searchParams.get('property_id') === 'is.null') {
+        json(res, { data: [], error: null }); return;
       }
       json(res, { data: null, error: { message: 'No fresh account authority' } }); return;
     }
@@ -169,6 +191,8 @@ it.each([
     // The auth gate models a cold backend without a wall-clock sleep. Public
     // current data and decoded media have completed while it remains unresolved.
     release(actorA);
+    await expect.poll(() => accountRequests.length).toBeGreaterThan(0);
+    expect(accountRequests.every(request => request.method === 'POST' && !request.fenced)).toBe(true);
     await expect.poll(() => page.locator('#actor').textContent()).toBe(actorA);
     expect(await page.locator('#create').textContent()).toContain(actorA); expect(await page.locator('#delete').count()).toBe(0);
     authModes.set(actorA, 'hold');
@@ -199,7 +223,10 @@ it.each([
     expect(await page.locator('#offline').textContent()).toBe('birdhousemapper-public-' + source.property.id + ':0:false');
     expect(await page.evaluate(() => window.fixtureDbOpens)).toEqual([]);
     expect(await page.evaluate(async () => (await indexedDB.databases()).map(db => db.name))).toEqual([]);
-    expect(queryTables.every(table => table === 'users' || table === 'org_memberships')).toBe(true);
+    expect(queryTables.every(table => ['users', 'org_memberships', 'temporary_access_grants'].includes(table))).toBe(true);
+    expect(queryTables).toContain('temporary_access_grants');
+    expect(new Set(accountRequests.map(request => request.name))).toEqual(new Set(['offline_field_scope', 'check_permission']));
+    expect(accountRequests.every(request => request.method === 'POST' && !request.fenced)).toBe(true);
     expect(paths).not.toContain('/api/offline-capability'); expect(documentReads).toBe(1); expect(errors).toEqual([]);
   } finally {
     for (const held of pending.splice(0)) held.response.destroy();

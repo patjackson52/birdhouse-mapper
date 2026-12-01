@@ -13,6 +13,10 @@ let identity: { subject: string; fingerprint: string } | null;
 let frames: Map<number, FrameRequestCallback>, frameId: number;
 let filters: { table: string; field: string; value: unknown }[];
 let profile: { is_platform_admin: boolean; deleted_at: string | null; is_temporary: boolean; session_expires_at: string | null };
+let fieldScope: unknown;
+let grants: unknown[];
+let grantReject: boolean;
+let grantError: { message: string } | null;
 let rights: Record<string, boolean>;
 let membership: () => Promise<{ data: unknown; error: null }>;
 const hint = (subject = userA, fingerprint = 'credential-a') => ({ subject, fingerprint });
@@ -33,12 +37,13 @@ beforeEach(() => {
   mocks.callback = null; mocks.identity.mockReset(); mocks.identity.mockImplementation(async () => identity);
   mocks.getUser.mockReset(); mocks.getUser.mockResolvedValue({ data: { user: { id: userA, email: 'a@example.test' } }, error: null });
   profile = { is_platform_admin: false, deleted_at: null, is_temporary: false, session_expires_at: null };
-  rights = {};
+  rights = {}; grants = []; grantError = null; grantReject = false; fieldScope = { canSave: true, expiresAt: Date.now() + 3600000 };
   mocks.getSession.mockReset(); mocks.getSession.mockImplementation(async () => ({ data: { session: { user: { id: identity?.subject }, expires_at: Math.floor(Date.now() / 1000) + 3600 } }, error: null }));
-  mocks.rpc.mockReset(); mocks.rpc.mockImplementation(async (_name, args) => ({ data: rights[args.p_category + '.' + args.p_action] ?? true, error: null }));
+  mocks.rpc.mockReset(); mocks.rpc.mockImplementation(async (name, args) => ({ data: name === 'offline_field_scope' ? fieldScope : rights[args.p_category + '.' + args.p_action] ?? true, error: null }));
   membership = async () => ({ data: { roles: { base_role: 'org_admin', permissions: {} } }, error: null });
   mocks.from.mockReset(); mocks.from.mockImplementation((table: string) => {
     const query = { select: () => query, eq: (field: string, value: unknown) => { filters.push({ table, field, value }); return query; },
+      is: (field: string, value: unknown) => { filters.push({ table, field, value }); return grantReject ? Promise.reject(Error('network unavailable')) : Promise.resolve({ data: grants, error: grantError }); },
       maybeSingle: () => table === 'users' ? Promise.resolve({ data: profile, error: null }) : membership() };
     return query;
   });
@@ -66,7 +71,10 @@ describe('nonblocking public account controls', () => {
     expect(screen.getByTestId('edit')).toHaveTextContent('true');
     expect(filters).toContainEqual({ table: 'org_memberships', field: 'org_id', value: org });
     expect(filters).toContainEqual({ table: 'org_memberships', field: 'user_id', value: userA });
-    expect(mocks.rpc).toHaveBeenCalledWith('check_permission', { p_user_id: userA, p_property_id: property, p_category: 'items', p_action: 'edit_any' }, { get: true });
+    expect(mocks.rpc).toHaveBeenCalledWith('check_permission', { p_user_id: userA, p_property_id: property, p_category: 'items', p_action: 'edit_any' });
+    expect(mocks.rpc).toHaveBeenCalledWith('offline_field_scope', { p_property_id: property });
+    expect(mocks.rpc).toHaveBeenCalledTimes(15);
+    expect(mocks.rpc.mock.calls.every(call => call.length === 2)).toBe(true);
   });
 
   it('never starts Supabase for absent, unrelated or malformed session hints', async () => {
@@ -134,6 +142,51 @@ describe('nonblocking public account controls', () => {
     expect(screen.getByTestId('edit')).toHaveTextContent('true');
     expect(screen.getByTestId('delete-any')).toHaveTextContent('true');
     expect(screen.getByTestId('role')).toHaveTextContent('org_staff');
+  });
+
+  it.each([null, { canSave: false, expiresAt: 9999999999999 }, { canSave: true, expiresAt: '9999999999999' }, { canSave: true, expiresAt: 0 }])(
+    'keeps a verified avatar without property rights for unavailable or foreign scope %j', async scope => {
+      fieldScope = scope;
+      mount(); await paint(); await screen.findByText(userA);
+      expect(screen.getByTestId('edit')).toHaveTextContent('false');
+      expect(screen.getByTestId('delete-any')).toHaveTextContent('false');
+      expect(screen.getByTestId('role')).toHaveTextContent('public');
+      expect(mocks.rpc).toHaveBeenCalledTimes(1);
+      expect(mocks.rpc).toHaveBeenCalledWith('offline_field_scope', { p_property_id: property });
+    });
+
+  it('suppresses mixed foreign-org grant rights despite a valid target scope', async () => {
+    grants = [{ org_id: org, status: 'active', valid_from: new Date(Date.now() - 1000).toISOString(), valid_until: new Date(Date.now() + 10000).toISOString() },
+      { org_id: 'foreign-org', status: 'active', valid_from: new Date(Date.now() - 1000).toISOString(), valid_until: new Date(Date.now() + 10000).toISOString() }];
+    mount(); await paint(); await screen.findByText(userA);
+    expect(screen.getByTestId('edit')).toHaveTextContent('false');
+    expect(screen.getByTestId('delete-any')).toHaveTextContent('false');
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    expect(filters).toContainEqual({ table: 'temporary_access_grants', field: 'user_id', value: userA });
+    expect(filters).toContainEqual({ table: 'temporary_access_grants', field: 'property_id', value: null });
+  });
+
+  it.each([false, true])('suppresses prepared rights if own-grant verification is unavailable (rejection=%s)', async reject => {
+    grantError = { message: 'unavailable' }; grantReject = reject;
+    mount(); await paint(); await screen.findByText(userA);
+    expect(screen.getByTestId('edit')).toHaveTextContent('false');
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it('invalidates scoped grant controls at their own expiry while retaining verified identity', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      fieldScope = { canSave: true, expiresAt: Date.now() + 2000 };
+      mount(); await paint();
+      expect(screen.getByTestId('edit')).toHaveTextContent('true');
+      await act(async () => vi.advanceTimersByTimeAsync(2001));
+      expect(screen.getByTestId('actor')).toHaveTextContent('public');
+      await paint();
+      expect(screen.getByTestId('actor')).toHaveTextContent(userA);
+      expect(screen.getByTestId('edit')).toHaveTextContent('false');
+      expect(screen.getByTestId('delete-any')).toHaveTextContent('false');
+      expect(screen.getByText('Public content is already visible')).toBeVisible();
+    } finally { vi.useRealTimers(); }
   });
 
   it.each(['missing', 'deleted', 'expired', 'invalid-expiry'])('rejects a %s application profile', async kind => {

@@ -55,7 +55,7 @@ async function readSiteConfig(scope?: { orgId: string; propertyId: string }): Pr
       .from('properties')
       .select('id, name, pwa_name, description, map_default_lat, map_default_lng, map_default_zoom, map_style, custom_map, about_content, about_page_enabled, footer_text, footer_links, custom_nav_items, logo_url, puck_pages, puck_root, puck_template, map_display_config')
       .eq('id', propertyId);
-    if (scope) propertyQuery.eq('org_id', scope.orgId).abortSignal(AbortSignal.timeout(20_000));
+    if (scope) propertyQuery.eq('org_id', scope.orgId).eq('is_active', true).is('deleted_at', null).abortSignal(AbortSignal.timeout(20_000));
     const { data: property, error: propError } = await propertyQuery.single();
 
     if (propError || !property) {

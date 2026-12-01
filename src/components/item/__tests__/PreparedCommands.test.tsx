@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PublicAccount } from '@/lib/public-cache/account';
 import type { ItemWithDetails } from '@/lib/types';
-import { ADMIN_PERMISSIONS } from '@/lib/permissions/model';
+import { ADMIN_PERMISSIONS, EMPTY_PERMISSIONS } from '@/lib/permissions/model';
 import { useDeleteStore } from '@/stores/deleteSlice';
 import { view } from '@/lib/public-cache/__tests__/fixture';
 import DetailPanel from '../DetailPanel';
@@ -121,6 +121,15 @@ describe('prepared map inline commands', () => {
     mocks.account = { ...account(), canDeleteAnyUpdate: false, userBaseRole: 'org_staff' };
     mount();
     expect(screen.getByTestId('delete-role')).toHaveTextContent('member');
+  });
+
+  it('does not expose author authority or send commands for a verified account without property scope', async () => {
+    mocks.account = { ...account(), permissions: EMPTY_PERMISSIONS, canDeleteAnyUpdate: false };
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete update' }));
+    await act(async () => Promise.resolve());
+    expect(mocks.delete).not.toHaveBeenCalled();
+    expect(screen.getByText('Public update remains here')).toBeVisible();
   });
 
   it('does not send a command after credential ownership is lost', async () => {

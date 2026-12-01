@@ -29,6 +29,7 @@ beforeEach(() => {
       select: () => query,
       limit: () => query,
       eq: table === 'orgs' ? state.orgEq : state.propertyEq,
+      is: () => query,
       abortSignal: () => query,
       single: async () => ({ data: table === 'orgs' ? state.org : { id: state.org.default_property_id }, error: null }),
     };

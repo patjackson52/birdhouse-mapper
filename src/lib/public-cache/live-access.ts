@@ -19,8 +19,10 @@ async function readLiveAccess() {
         const validLifetime = profile && (!profile.is_temporary ||
           Number.isFinite(Date.parse(profile.session_expires_at ?? '')) && Date.parse(profile.session_expires_at) > Date.now());
         if (!profileError && validLifetime) {
-          const { data: accessible, error } = await client.rpc('user_accessible_property_ids', { p_user_id: user.id }, { get: true });
-          if (!error && Array.isArray(accessible) && accessible.includes(propertyId)) return { user, restricted: false };
+          // This existing caller-bound helper checks same-org membership/grants
+          // and active property status without exposing draft-bearing rows.
+          const { data: scope, error } = await client.rpc('offline_field_scope', { p_property_id: propertyId });
+          if (!error && scope?.canSave === true && Number.isFinite(scope.expiresAt) && scope.expiresAt > Date.now()) return { user, restricted: false };
         }
       }
     } catch {

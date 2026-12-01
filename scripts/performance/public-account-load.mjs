@@ -55,8 +55,12 @@ try {
     let release;
     const authGate = new Promise(r => { release = r; });
     if (gateAuth) await context.route(api + '/**', async route => { await authGate; await route.continue(); });
-    let documents = 0, apiRequests = 0;
-    context.on('request', r => { if (r.isNavigationRequest() && r.frame() === r.frame().page().mainFrame()) documents++; if (new URL(r.url()).origin === api) apiRequests++; });
+    let documents = 0, apiRequests = 0, settledAt = 0;
+    const pendingApi = new Set(), authFailures = [];
+    context.on('request', r => { if (r.isNavigationRequest() && r.frame() === r.frame().page().mainFrame()) documents++; if (new URL(r.url()).origin === api) { apiRequests++; pendingApi.add(r); } });
+    const settled = r => { if (pendingApi.delete(r)) settledAt = Date.now(); };
+    context.on('requestfinished', settled); context.on('requestfailed', settled);
+    context.on('response', r => { if (r.url().startsWith(api + '/auth/v1/') && [400, 401, 403].includes(r.status())) authFailures.push(r.status()); });
     const page = await context.newPage();
     if (mobile) {
       const cdp = await context.newCDPSession(page); await cdp.send('Network.enable');
@@ -66,6 +70,7 @@ try {
     try {
       const response = await page.goto(origin + path, { waitUntil: 'commit', timeout: 45000 });
       if (response?.status() !== 200 || response.headers()['x-public-prepared'] !== 'native') throw Error('Not a prepared document');
+      const documentRevision = response.headers()['x-public-revision'];
       await page.waitForFunction(key => Boolean(window.__perfRead?.().marks[key] && window.__accountLoad.current && document.documentElement.dataset.nativePublic === window.__accountLoad.current.build), path === '/' ? 'landing' : 'mapReady', { timeout: 45000 });
       const beforeAuth = await page.evaluate(() => ({ userControls: !!document.querySelector('[aria-label="User menu"]') }));
       if (gateAuth && beforeAuth.userControls) throw Error('Controls before verified auth');
@@ -73,12 +78,18 @@ try {
         const read = window.__perfRead(), nav = performance.getEntriesByType('navigation')[0];
         return { firstRequestUtc: new Date(performance.timeOrigin).toISOString(), ttfbMs: Math.round(nav.responseStart), marksMs: Object.fromEntries(Object.entries(read.marks).map(([key, value]) => [key, Math.round(value - performance.timeOrigin)])), markerCount: read.markerCount, tileCoverage: read.tileCoverage, current: window.__accountLoad.current, currentAtMs: Math.round(window.__accountLoad.currentAt), nativeBuild: document.documentElement.dataset.nativePublic };
       });
+      if (measured.current.revision !== documentRevision) throw Error('Document/current revision changed during sample');
+      measured.currentMatchedDocumentReadinessMs = Math.max(measured.currentAtMs, measured.marksMs[path === '/' ? 'landing' : 'mapReady']);
       release();
       if (label === 'member' || label === 'viewer' || label === 'nonmember') await page.getByRole('button', { name: 'User menu' }).first().waitFor({ timeout: 60000 });
-      else await page.waitForTimeout(label === 'expired' ? 3500 : 1000);
+      else if (label === 'expired') {
+        const deadline = Date.now() + 60000;
+        while (Date.now() < deadline && !(authFailures.length && pendingApi.size === 0 && Date.now() - settledAt >= 1500)) await page.waitForTimeout(100);
+        if (!(authFailures.length && pendingApi.size === 0 && Date.now() - settledAt >= 1500)) throw Error('Expired auth did not finish with denial');
+      } else await page.waitForTimeout(1000);
       const end = await page.evaluate(() => ({ accountDbOpens: window.__accountLoad.opens.filter(name => name === 'birdhousemapper-offline' || name.startsWith('birdhousemapper-account-')).length, userControls: !!document.querySelector('[aria-label="User menu"]') }));
       if (end.accountDbOpens || documents !== 1 || ['anonymous', 'setup', 'harmless'].includes(label) && apiRequests !== 0 || label === 'expired' && end.userControls) throw Error('Public/account isolation regression');
-      results.push({ target, label, path, mobile4g: mobile, authHeldUntilPublicReady: gateAuth, ...measured, documents, apiRequests, ...end });
+      results.push({ target, label, path, mobile4g: mobile, authHeldUntilPublicReady: gateAuth, ...measured, documentRevision, documents, apiRequests, authDenials: authFailures.length, authRequestsSettled: pendingApi.size === 0, ...end });
     } catch (e) { results.push({ target, label, path, failed: true, error: String(e) }); }
     finally { release(); await context.close(); await writeFile(output, JSON.stringify({ observedAtUtc: new Date().toISOString(), chromium: browser.version(), results })); }
   }

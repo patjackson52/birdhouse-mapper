@@ -29,6 +29,19 @@ function actorKey(scope: string, identity: Identity): string {
 function object(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
+function hasActiveForeignGrant(value: unknown, orgId: string): boolean {
+  if (!Array.isArray(value)) return true;
+  const now = Date.now();
+  return value.some(value => {
+    const grant = object(value);
+    if (!grant || typeof grant.org_id !== 'string' || typeof grant.status !== 'string') return true;
+    if (grant.org_id === orgId || grant.status !== 'active') return false;
+    const from = Date.parse(typeof grant.valid_from === 'string' ? grant.valid_from : '');
+    const until = Date.parse(typeof grant.valid_until === 'string' ? grant.valid_until : '');
+    return !Number.isFinite(from) || !Number.isFinite(until) || from <= now && until > now;
+  });
+}
+
 const permissionActions = {
   items: ['view', 'create', 'edit_any', 'edit_assigned', 'delete'],
   updates: ['view', 'create', 'edit_own', 'edit_any', 'delete', 'delete_any'],
@@ -36,13 +49,15 @@ const permissionActions = {
 } as const;
 
 /** Resolve exact property rights through the same canonical RPC used by RLS.
- * Org roles alone miss property overrides and active temporary grants. */
+ * Org roles alone miss property overrides and active temporary grants.
+ * Keep the SDK's POST form: the compatibility gateway exempts this exact
+ * read-only RPC path from publication fences; query-string GETs are fenced. */
 async function propertyPermissions(client: ReturnType<typeof createClient>, userId: string, propertyId: string) {
   const entries = await Promise.all(Object.entries(permissionActions).flatMap(([category, actions]) =>
     actions.map(async action => {
       const result = await client.rpc('check_permission', {
         p_user_id: userId, p_property_id: propertyId, p_category: category, p_action: action,
-      }, { get: true });
+      });
       if (result.error || typeof result.data !== 'boolean') throw Error('permission_unavailable');
       return [category + '.' + action, result.data] as const;
     })));
@@ -64,7 +79,7 @@ export function PublicAccountProvider({ prepared, view, children }: {
   prepared: boolean; view: PublicView | null; children: ReactNode;
 }) {
   const scope = view ? view.property.org_id + ':' + view.property.id : '';
-  const orgId = view?.property.org_id, propertyId = view?.property.id ?? '';
+  const orgId = view?.property.org_id ?? '', propertyId = view?.property.id ?? '';
   const [resolution, setResolution] = useState<Resolution>(() => empty(scope));
   const current = useRef<Resolution>(resolution);
   const generation = useRef(0);
@@ -129,11 +144,36 @@ export function PublicAccountProvider({ prepared, view, children }: {
         ]);
         if (!unchanged()) return;
         const temporaryExpiry = profile.data?.is_temporary ? Date.parse(profile.data.session_expires_at ?? '') : Infinity;
-        const validUntil = Math.min((session.data.session?.expires_at ?? 0) * 1000, temporaryExpiry);
+        let validUntil = Math.min((session.data.session?.expires_at ?? 0) * 1000, temporaryExpiry);
         if (profile.error || !profile.data || profile.data.deleted_at || !Number.isFinite(validUntil) || validUntil <= Date.now() ||
             session.error || session.data.session?.user.id !== user.id) { revoke(); return; }
         if (membership.error) { clear(); return; }
-        const { permissions, flags } = await propertyPermissions(supabase, user.id, propertyId);
+        // Caller-bound same-org scope closes the legacy permission RPC's
+        // NULL-property grant fallback across unrelated organizations.
+        const propertyScope = await supabase.rpc('offline_field_scope', { p_property_id: propertyId });
+        if (!unchanged()) return;
+        const scopeData = object(propertyScope.data);
+        const scopeExpiry = typeof scopeData?.expiresAt === 'number' ? scopeData.expiresAt : NaN;
+        let hasScope = !propertyScope.error && scopeData?.canSave === true &&
+          Number.isFinite(scopeExpiry) && scopeExpiry > Date.now();
+        if (hasScope) {
+          validUntil = Math.min(validUntil, scopeExpiry);
+          // Legacy check_permission may choose an unrelated org-wide grant
+          // even alongside a valid target grant. Read only this user's grant
+          // metadata under ordinary RLS and suppress ambiguous prepared rights.
+          let verifiedGrants = false;
+          try {
+            const grants = await supabase.from('temporary_access_grants')
+              .select('org_id,status,valid_from,valid_until').eq('user_id', user.id).is('property_id', null);
+            verifiedGrants = !grants.error && !hasActiveForeignGrant(grants.data, orgId);
+          } catch { /* Unavailable grant verification grants no prepared rights. */ }
+          if (!unchanged()) return;
+          hasScope = verifiedGrants;
+        }
+        if (!hasScope) useDeleteStore.getState().clearPrepared();
+        const { permissions, flags } = hasScope
+          ? await propertyPermissions(supabase, user.id, propertyId)
+          : { permissions: EMPTY_PERMISSIONS, flags: {} as Record<string, boolean> };
         if (!unchanged()) return;
         const after = await currentOfflineIdentity();
         if (!unchanged()) return;
@@ -141,17 +181,17 @@ export function PublicAccountProvider({ prepared, view, children }: {
         if (validUntil <= Date.now()) { revoke(); return; }
         const role = object(Array.isArray(membership.data?.roles) ? membership.data.roles[0] : membership.data?.roles);
         const platformAdmin = profile.data.is_platform_admin === true, orgAdmin = role?.base_role === 'org_admin';
-        permissions.isAdmin = platformAdmin || orgAdmin;
+        if (hasScope) permissions.isAdmin = platformAdmin || orgAdmin;
         // This level describes effective public-layout access; every mutation
         // control uses the precise property capabilities above, never this label.
-        const userBaseRole = platformAdmin ? 'platform_admin' : orgAdmin ? 'org_admin' :
+        const userBaseRole = !hasScope ? 'public' : platformAdmin ? 'platform_admin' : orgAdmin ? 'org_admin' :
           permissions.items.edit_any || permissions.updates.edit_any || flags['updates.delete_any'] ? 'org_staff' :
           permissions.items.create || permissions.updates.create || permissions.updates.edit_own ? 'contributor' :
           permissions.items.view || permissions.updates.view ? 'viewer' : 'public';
         publish({ scope, user: { id: user.id, email: user.email ?? null }, permissions, userBaseRole,
-          canDeleteAnyUpdate: flags['updates.delete_any'], actorKey: actorKey(scope, after), validUntil, loading: false });
+          canDeleteAnyUpdate: flags['updates.delete_any'] === true, actorKey: actorKey(scope, after), validUntil, loading: false });
         expiryTimer = window.setTimeout(() => {
-          if (temporaryExpiry <= Date.now()) useDeleteStore.getState().clearPrepared();
+          if (temporaryExpiry <= Date.now() || hasScope && scopeExpiry <= Date.now()) useDeleteStore.getState().clearPrepared();
           schedule();
         }, Math.min(validUntil - Date.now(), 2_147_483_647));
       } catch { if (unchanged()) clear(); }
