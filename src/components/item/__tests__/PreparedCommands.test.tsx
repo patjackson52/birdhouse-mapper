@@ -9,12 +9,13 @@ import DetailPanel from '../DetailPanel';
 import type { DeletePermission } from '@/components/delete/DeleteConfirmModal';
 
 const mocks = vi.hoisted(() => ({ account: null as PublicAccount | null, delete: vi.fn(), undo: vi.fn(),
-  database: vi.fn(), refresh: vi.fn(), track: vi.fn() }));
+  legacyDelete: vi.fn(), legacyUndo: vi.fn(), database: vi.fn(), refresh: vi.fn(), track: vi.fn() }));
 vi.mock('@/lib/public-cache/client', () => ({ usePublicCache: () => ({ prepared: true, view: view() }) }));
 vi.mock('@/lib/public-cache/account', () => ({ usePublicAccount: () => mocks.account }));
 vi.mock('@/lib/permissions/hooks', () => ({ usePermissions: () => mocks.account }));
 vi.mock('@/lib/offline/db', () => ({ getOfflineDb: mocks.database }));
-vi.mock('@/app/items/[itemId]/updates/actions', () => ({ softDeleteUpdate: mocks.delete, undoDeleteUpdate: mocks.undo }));
+vi.mock('@/app/items/[itemId]/updates/actions', () => ({ softDeleteUpdate: mocks.legacyDelete, undoDeleteUpdate: mocks.legacyUndo }));
+vi.mock('@/lib/delete-updates/prepared-commands', () => ({ deletePreparedUpdate: mocks.delete, undoPreparedUpdate: mocks.undo }));
 vi.mock('@/lib/telemetry/track', () => ({ track: mocks.track }));
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => { throw Error('Prepared child must use verified account'); } }));
 vi.mock('next/navigation', () => ({ useParams: () => ({ slug: 'fixture' }), useRouter: () => ({ refresh: mocks.refresh }) }));
@@ -53,7 +54,7 @@ beforeEach(() => {
   mocks.database.mockReset(); mocks.database.mockImplementation(() => { throw Error('Prepared commands cannot open actor DB'); });
   mocks.delete.mockReset(); mocks.delete.mockResolvedValue({ undoToken: 'actor-bound-token', expiresAtMs: Date.now() + 8000, deletedAt: new Date().toISOString() });
   mocks.undo.mockReset(); mocks.undo.mockResolvedValue({ success: true });
-  mocks.refresh.mockReset(); mocks.track.mockReset();
+  mocks.refresh.mockReset(); mocks.track.mockReset(); mocks.legacyDelete.mockReset(); mocks.legacyUndo.mockReset();
   useDeleteStore.getState().clearPrepared(); useDeleteStore.getState().clearPending();
 });
 afterEach(() => cleanup());
@@ -72,6 +73,7 @@ describe('prepared map inline commands', () => {
     expect(mocks.undo).toHaveBeenCalledWith({ updateId: 'update-one', undoToken: 'actor-bound-token', expectedActorId: userA });
     expect(useDeleteStore.getState().preparedPending).toBeNull();
     expect(mocks.database).not.toHaveBeenCalled(); expect(mocks.refresh).not.toHaveBeenCalled();
+    expect(mocks.legacyDelete).not.toHaveBeenCalled(); expect(mocks.legacyUndo).not.toHaveBeenCalled();
   });
 
   it('discards a former actor delete response after an account switch', async () => {
@@ -87,6 +89,7 @@ describe('prepared map inline commands', () => {
     expect(useDeleteStore.getState().preparedHiddenUpdateIds).toEqual([]);
     expect(screen.getByText('Public update remains here')).toBeVisible();
     expect(mocks.database).not.toHaveBeenCalled(); expect(mocks.refresh).not.toHaveBeenCalled();
+    expect(mocks.legacyDelete).not.toHaveBeenCalled(); expect(mocks.legacyUndo).not.toHaveBeenCalled();
   });
 
   it('does not change the next actor undo state on a delayed former actor undo', async () => {
@@ -102,6 +105,7 @@ describe('prepared map inline commands', () => {
     expect(useDeleteStore.getState().preparedPending?.updateId).toBe('b-update');
     expect(useDeleteStore.getState().preparedActorKey).toBe('actor-b');
     expect(mocks.database).not.toHaveBeenCalled(); expect(mocks.refresh).not.toHaveBeenCalled();
+    expect(mocks.legacyDelete).not.toHaveBeenCalled(); expect(mocks.legacyUndo).not.toHaveBeenCalled();
   });
 
   it('keeps a newer same-actor pending delete when an older undo resolves', async () => {

@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from 'react';
 import type { Photo } from '@/lib/types';
 import { getPhotoUrl } from '@/lib/photos';
+import { useSelectedDetailPhoto } from '@/lib/public-cache/detail-media';
 import { usePublicCache } from '@/lib/public-cache/client';
 
 interface PhotoViewerProps {
@@ -26,7 +27,7 @@ export default function PhotoViewer({ photos }: PhotoViewerProps) {
   // a removed row or carries an old image error into its replacement.
   const currentIndex = Math.min(requestedIndex, Math.max(0, sorted.length - 1));
   const current = sorted[currentIndex];
-  const imageUrl = current ? getPhotoUrl(current.storage_path) : '';
+  const imageUrl = useSelectedDetailPhoto(current?.storage_path, current ? getPhotoUrl(current.storage_path) : undefined);
   useEffect(() => setImgError(false), [current?.id, imageUrl, prepared.view?.revision]);
   if (!current) return null;
   const hasMultiple = sorted.length > 1;

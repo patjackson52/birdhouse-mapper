@@ -17,6 +17,7 @@ async function eventually(check: () => Promise<boolean>) { for (let at = 0; at <
 it('publishes original documents/data/assets atomically, survives eviction without source reads, and denies withdrawn media', async () => {
   await build({ entryPoints: [root + '/src/entry.ts'], bundle: true, format: 'esm', platform: 'browser', external: ['cloudflare:workers', 'node:*'], outfile: root + '/dist/native-test-worker.mjs' });
   let revision = 1, sourceReads = 0, nativeCalls = 0, liveCalls = 0, publiclyEligible = true;
+  const liveCommands: Array<{ path: string; method: string; type: string | null; origin: string | null; cookie: string | null; body: unknown }> = [];
   const script = new TextEncoder().encode('window.originalFixture=true;'), image = new Uint8Array([1, 2, 3]);
   const asset = { path: '/_next/static/chunks/original-fixture.js', hash: await publicDigest(script), type: 'application/javascript', bytes: script.length };
   const media = { hash: await publicDigest(image), type: 'image/png', bytes: image.length };
@@ -41,6 +42,12 @@ it('publishes original documents/data/assets atomically, survives eviction witho
       if (req.url === 'https://web-fixture.run.app/api/public-cache') { nativeCalls++; return Response.json(await preparation()); }
       if (new URL(req.url).origin === 'https://web-fixture.run.app') {
         liveCalls++;
+        const path = new URL(req.url).pathname;
+        if (path === '/api/item-updates/delete' || path === '/api/item-updates/undo') {
+          liveCommands.push({ path, method: req.method, type: req.headers.get('content-type'), origin: req.headers.get('origin'),
+            cookie: req.headers.get('cookie'), body: await req.json() });
+          return Response.json({ success: true }, { headers: { 'set-cookie': 'private=fixture; Secure; HttpOnly' } });
+        }
         // Model the independent live check. Cookie presence alone cannot make
         // an expired/forged session a member of a now-protected property.
         if (!publiclyEligible && req.headers.get('cookie') !== accountCookie + '=member-session') return new Response('Public page unavailable', { status: 403 });
@@ -82,6 +89,19 @@ it('publishes original documents/data/assets atomically, survives eviction witho
       }
     }
     expect({ sourceReads, nativeCalls, liveCalls }).toEqual(beforePublic);
+    const beforeCommands = { sourceReads, nativeCalls }, commandBody = { updateId: id, expectedActorId: id };
+    for (const path of ['/api/item-updates/delete', '/api/item-updates/undo']) {
+      const command = await mf.dispatchFetch(origin + path, { method: 'POST',
+        headers: { 'content-type': 'application/json', origin, cookie: accountCookie + '=member-session' }, body: JSON.stringify(commandBody) });
+      expect(command.status).toBe(200); expect(await command.json()).toEqual({ success: true });
+      expect(command.headers.get('x-public-prepared')).toBe(null); expect(command.headers.get('cache-control')).toBe('private, no-store');
+      expect(command.headers.get('cdn-cache-control')).toBe('no-store'); expect(command.headers.get('cloudflare-cdn-cache-control')).toBe('no-store');
+      expect(command.headers.get('set-cookie')).toContain('private=fixture');
+    }
+    expect(liveCommands).toEqual(['/api/item-updates/delete', '/api/item-updates/undo'].map(path => ({
+      path, method: 'POST', type: 'application/json', origin, cookie: accountCookie + '=member-session', body: commandBody,
+    })));
+    expect({ sourceReads, nativeCalls }).toEqual(beforeCommands);
     const about=await mf.dispatchFetch(origin+'/about',{headers:{accept:'text/html'},redirect:'manual'});
     expect(about.status).toBe(307);expect(about.headers.get('location')).toBe('/');
     const deep=await mf.dispatchFetch(origin+'/?item='+id,{headers:{accept:'text/html'},redirect:'manual'});

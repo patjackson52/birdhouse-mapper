@@ -1,5 +1,7 @@
 'use client';
 
+import { useSelectedDetailPhoto } from '@/lib/public-cache/detail-media';
+import type { Photo } from '@/lib/types';
 import { usePublicCache } from '@/lib/public-cache/client';
 import { useState } from 'react';
 import type { EnrichedUpdate } from '@/lib/types';
@@ -9,6 +11,11 @@ import { SpeciesRow } from '@/components/species/SpeciesRow';
 import { DropdownMenu, DropdownMenuDivider, DropdownMenuItem } from '@/components/ui/DropdownMenu';
 import { DeleteConfirmModal, type DeletePermission } from '@/components/delete/DeleteConfirmModal';
 import './timeline.css';
+
+function TimelinePhoto({ photo, className }: { photo: Photo; className: string }) {
+  const url = useSelectedDetailPhoto(photo.storage_path, (photo as Photo & { url?: string }).url);
+  return <img src={url} alt="" className={className} />;
+}
 
 function fmtDate(iso: string): string {
   return new Date(iso).toLocaleString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
@@ -63,7 +70,7 @@ export function UpdateDetailSheet({
         className={`relative shrink-0 ${firstPhoto ? 'bg-sage-light' : 'bg-forest-dark'}`}
         style={{ height: firstPhoto ? 240 : 140 }}
       >
-        {firstPhoto && <img src={(firstPhoto as any).url ?? ''} alt="" className="h-full w-full object-cover" />}
+        {firstPhoto && <TimelinePhoto photo={firstPhoto} className="h-full w-full object-cover" />}
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-forest-dark/35 via-transparent to-forest-dark/75" />
         <button
           type="button"
@@ -163,7 +170,7 @@ export function UpdateDetailSheet({
             <div className="grid grid-cols-2 gap-2">
               {extraPhotos.map((p) => (
                 <div key={p.id} className="aspect-square overflow-hidden rounded-[10px] bg-sage-light">
-                  <img src={(p as any).url ?? ''} alt="" className="h-full w-full object-cover" />
+                  <TimelinePhoto photo={p} className="h-full w-full object-cover" />
                 </div>
               ))}
             </div>

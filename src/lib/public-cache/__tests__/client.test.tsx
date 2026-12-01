@@ -69,6 +69,37 @@ describe('current public data in the original React tree', () => {
     document.cookie = 'sb-existing-auth-token=; Max-Age=0'; document.cookie = 'unrelated=; Max-Age=0';
   });
 
+  it('fails closed on a live RSC mode patch without mounting its account children', async () => {
+    setup();
+    const href = 'https://fairbanks-eagle-update-cache.patjackson52.workers.dev/map?item=' + view().rows.items[0].id;
+    vi.stubGlobal('location', { hostname: new URL(href).hostname, href, reload: vi.fn() });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(reply('42'));
+    const accountMount = vi.fn();
+    function IncomingLiveAccount() { accountMount(); return <p>Private live patch</p>; }
+    const rendered = render(<PublicCacheProvider initial={view()}><Probe /></PublicCacheProvider>);
+    await screen.findByText('Public marker 42');
+    rendered.rerender(<PublicCacheProvider initial={null}><IncomingLiveAccount /></PublicCacheProvider>);
+    expect(accountMount).not.toHaveBeenCalled();
+    expect(screen.queryByText('Private live patch')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('original-content')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Reload page' })).toHaveAttribute('href', href);
+    // Restoring a prop does not reuse a document whose trust mode crossed.
+    rendered.rerender(<PublicCacheProvider initial={view()}><IncomingLiveAccount /></PublicCacheProvider>);
+    expect(accountMount).not.toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: 'Reload page' })).toBeVisible();
+  });
+
+  it('requires a new document for incoming prepared scope/build changes', async () => {
+    setup(); vi.spyOn(globalThis, 'fetch').mockResolvedValue(reply('42'));
+    const incomingMount = vi.fn();
+    function Incoming() { incomingMount(); return <p>Unrelated incoming children</p>; }
+    const rendered = render(<PublicCacheProvider initial={view()}><Probe /></PublicCacheProvider>);
+    const changed = { ...view(), build: 'another-build' };
+    rendered.rerender(<PublicCacheProvider initial={changed}><Incoming /></PublicCacheProvider>);
+    expect(incomingMount).not.toHaveBeenCalled();
+    expect(screen.getByRole('link', { name: 'Reload page' })).toBeVisible();
+  });
+
   it('navigates to a matching new build without granting it account permissions or touching queues', async () => {
     const { reload } = setup();
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(reply('43', 'next-native-build'));

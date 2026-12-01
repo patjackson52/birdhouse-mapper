@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { readRelatedPublicData } from '../related-reader';
-import type { PublicRows } from '../public-reader';
+import { AnonymousPublicReader, type PublicRows } from '../public-reader';
 import { article, item, itemType, org, property, view } from './fixture';
+import { needsPublicationFence } from '../../../../deploy/compat/gateway.mjs';
 
 const api = 'https://api-fixture.run.app';
 const anon = 'fixture.' + Buffer.from(JSON.stringify({ role: 'anon', exp: Date.now() / 1000 + 3600 })).toString('base64url') + '.fixture';
@@ -54,6 +55,31 @@ describe('original-interface related public capture', () => {
     await expect(readRelatedPublicData(api, anon, { orgId: org, propertyId: property }, source(), async (input, init) =>
       new URL(new Request(input, init).url).pathname.endsWith('/knowledge_attachments')
         ? Response.json({ code: '42P17' }, { status: 500 }) : underlying(input, init))).rejects.toThrow('Incomplete');
+  });
+
+  it('captures a nonempty public update author through a bounded POST read without recursively fencing publication', async () => {
+    const author = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', snapshot = source();
+    snapshot.item_updates = [{ id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', org_id: org, property_id: property,
+      item_id: item, update_type_id: itemType, content: 'Public observation', update_date: '2026-11-28',
+      created_at: '2026-11-28T12:00:00Z', created_by: author, anon_name: null, custom_field_values: {} }];
+    const card = { id: author, display_name: 'Public author', avatar_url: null, role: 'viewer', update_count: 1 };
+    const related = transport({ 'rpc/get_author_cards': [card] }); let authorReads = 0;
+    const wire: typeof fetch = async (input, init) => {
+      const request = new Request(input, init), url = new URL(request.url), table = url.pathname.slice('/rest/v1/'.length);
+      expect(needsPublicationFence(url.pathname + url.search, request.method)).toBe(false);
+      if (table === 'rpc/get_author_cards') {
+        authorReads++; expect(request.method).toBe('POST'); expect(request.url).toBe(api + '/rest/v1/rpc/get_author_cards');
+        expect(await request.clone().json()).toEqual({ p_org_id: org, p_user_ids: [author] });
+      }
+      if (Object.hasOwn(snapshot, table)) {
+        const rows = snapshot[table as keyof PublicRows];
+        return Response.json(rows, { headers: { 'content-range': rows.length ? `0-${rows.length - 1}/${rows.length}` : '*/0' } });
+      }
+      return related(request);
+    };
+    const base = await new AnonymousPublicReader(api, anon, wire).capture({ orgId: org, propertyId: property });
+    const captured = await readRelatedPublicData(api, anon, { orgId: org, propertyId: property }, base, wire);
+    expect(base.item_updates).toHaveLength(1); expect(captured.authorCards).toEqual([card]); expect(authorReads).toBe(1);
   });
 
   it('never publishes a hidden or private attachment filename, even if an upstream join is faulty', async () => {

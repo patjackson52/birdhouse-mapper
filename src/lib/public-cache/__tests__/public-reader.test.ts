@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { AnonymousPublicReader, publicColumns, publicFieldValues, type PublicRows, type PublicTable } from '../public-reader';
+import { AnonymousPublicReader, createAnonymousReadClient, publicColumns, publicFieldValues, type PublicRows, type PublicTable } from '../public-reader';
+import { needsPublicationFence } from '../../../../deploy/compat/gateway.mjs';
 
 const api = 'https://api-fixture.run.app';
 const scope = {
@@ -64,6 +65,40 @@ describe('real anonymous public read capture', () => {
     }
     const stateful = output([row('items')]); stateful.headers.set('set-cookie', 'session=fixture');
     await expect(new AnonymousPublicReader(api, key(), async () => stateful).table('items', scope)).rejects.toThrow();
+  });
+
+  it('allows only the audited anonymous author-card POST without acquiring a gateway publication intent', async () => {
+    const anon = key(); let calls = 0;
+    const client = createAnonymousReadClient(api, anon, async (input, init) => {
+      const request = new Request(input, init); calls++;
+      expect(request.url).toBe(api + '/rest/v1/rpc/get_author_cards'); expect(request.method).toBe('POST');
+      expect(request.headers.get('authorization')).toBe('Bearer ' + anon); expect(request.headers.get('apikey')).toBe(anon);
+      expect(request.headers.has('cookie')).toBe(false); expect(request.credentials).toBe('omit'); expect(request.cache).toBe('no-store');
+      expect(needsPublicationFence(new URL(request.url).pathname, request.method)).toBe(false);
+      expect(await request.json()).toEqual({ p_org_id: scope.orgId, p_user_ids: [rowId] });
+      return Response.json([]);
+    });
+    expect((await client.rpc('get_author_cards', { p_org_id: scope.orgId, p_user_ids: [rowId] })).error).toBeNull();
+    expect(calls).toBe(1);
+  });
+
+  it('rejects generic writes, queried or GET RPC variants and unbounded or malformed attribution arguments before transport', async () => {
+    let calls = 0;
+    const client = createAnonymousReadClient(api, key(), async () => { calls++; return Response.json([]); });
+    const args = { p_org_id: scope.orgId, p_user_ids: [rowId] };
+    for (const result of [
+      client.from('items').insert({ id: rowId }), client.rpc('other_rpc', args),
+      client.rpc('get_author_cards?extra=1', args), client.rpc('get_author_cards?', args),
+      client.rpc('get_author_cards', args, { get: true }),
+      ...[
+        { ...args, p_org_id: 'invalid' }, { ...args, p_user_ids: ['invalid'] },
+        { ...args, p_user_ids: [] }, { ...args, p_user_ids: [rowId, rowId] },
+        { ...args, extra: true }, { p_org_id: scope.orgId },
+        { ...args, p_user_ids: Array.from({ length: 10_001 }, () => rowId) },
+        { ...args, extra: 'x'.repeat(400_001) },
+      ].map(value => client.rpc('get_author_cards', value)),
+    ]) expect((await result).error).toBeTruthy();
+    expect(calls).toBe(0);
   });
 
   it('fails incomplete or denied reads instead of publishing an empty replacement', async () => {
