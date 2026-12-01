@@ -10,6 +10,7 @@ import { formatDate } from '@/lib/utils';
 import { useEffect, useState } from 'react';
 import { getOfflineDb } from '@/lib/offline/db';
 import { usePublicCache } from '@/lib/public-cache/client';
+import { usePublicAccount } from '@/lib/public-cache/account';
 import { useUserLocation } from '@/lib/location/provider';
 import { getDistanceToItem, formatDistance } from '@/lib/location/utils';
 import Link from '@/lib/public-cache/Link';
@@ -61,7 +62,8 @@ interface DetailPanelProps {
 
 export default function DetailPanel({ item, onClose, isAuthenticated, canEditItem, canAddUpdate, onSheetStateChange }: DetailPanelProps) {
   const prepared = usePublicCache();
-  const actorDb = getOfflineDb();
+  const account = usePublicAccount();
+  const actorDb = prepared.prepared ? null : getOfflineDb();
   const [isMobile, setIsMobile] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [itemPropertySlug, setItemPropertySlug] = useState<string | null>(null);
@@ -69,10 +71,17 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
   const router = useRouter();
   const slug = typeof params?.slug === 'string' ? params.slug : null;
   const { userBaseRole } = usePermissions();
-  const userRole = mapUserBaseRole(userBaseRole);
+  const userRole = prepared.prepared
+    ? account?.user ? account.canDeleteAnyUpdate ? 'coordinator' : 'member' : null
+    : mapUserBaseRole(userBaseRole);
   const setPending = useDeleteStore((s) => s.setPending);
   const markHidden = useDeleteStore((s) => s.markHidden);
   const hiddenUpdateIds = useDeleteStore((s) => s.hiddenUpdateIds);
+  const preparedActorKey = useDeleteStore((s) => s.preparedActorKey);
+  const preparedHiddenUpdateIds = useDeleteStore((s) => s.preparedHiddenUpdateIds);
+  const visibleHiddenIds = prepared.prepared
+    ? account?.actorKey && account.actorKey === preparedActorKey ? preparedHiddenUpdateIds : []
+    : hiddenUpdateIds;
 
   useEffect(() => {
     const check = () => setIsMobile(window.innerWidth < 768);
@@ -82,7 +91,7 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
   }, []);
 
   useEffect(() => {
-    if (prepared.prepared) { setCurrentUserId(null); return; }
+    if (prepared.prepared) { setCurrentUserId(account?.permissions.items.view ? account.user?.id ?? null : null); return; }
     let cancelled = false;
     (async () => {
       try {
@@ -96,7 +105,7 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
     return () => {
       cancelled = true;
     };
-  }, [prepared.prepared]);
+  }, [prepared.prepared, account?.user?.id, account?.permissions.items.view]);
 
   useEffect(() => {
     if (!item) {
@@ -117,7 +126,7 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
     let cancelled = false;
     (async () => {
       try {
-        const property = await actorDb.properties.get(propertyId);
+        const property = await actorDb!.properties.get(propertyId);
         if (!cancelled) setItemPropertySlug(property?.slug ?? null);
       } catch {
         if (!cancelled) setItemPropertySlug(null);
@@ -134,6 +143,9 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
     updateId: string,
     permission: DeletePermission
   ) => {
+    const publicActor = prepared.prepared ? account?.actorKey : null;
+    const publicUserId = prepared.prepared ? account?.user?.id : undefined;
+    if (prepared.prepared && (!publicActor || !publicUserId || !account?.permissions.items.view || !await account.isCurrentActor(publicActor))) return;
     track('update.delete.initiated', {
       update_id: updateId,
       role: permission.kind,
@@ -142,9 +154,19 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
     // Save the original row (from item.updates, hydrated from the offline
     // cache) so we can restore it to IndexedDB if the user undoes.
     const savedUpdate = item?.updates.find((u) => u.id === updateId) ?? null;
-    const res = await softDeleteUpdate(updateId);
+    const res = publicUserId ? await softDeleteUpdate(updateId, publicUserId) : await softDeleteUpdate(updateId);
     if ('error' in res) {
       console.error('delete failed:', res.error);
+      return;
+    }
+    if (prepared.prepared) {
+      if (!publicActor || !await account?.isCurrentActor(publicActor)) return;
+      const state = useDeleteStore.getState();
+      state.setPreparedPending(publicActor, {
+        updateId, undoToken: res.undoToken, expiresAtMs: res.expiresAtMs, update: null,
+      });
+      state.markPreparedHidden(publicActor, updateId);
+      track('update.delete.confirmed', { update_id: updateId, role: permission.kind });
       return;
     }
     track('update.delete.confirmed', {
@@ -165,7 +187,7 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
     // marker click or sync reconciliation) don't repopulate the stale row.
     // If this fails, the sync reconciliation pass will eventually clean it up.
     try {
-      await actorDb.item_updates.delete(updateId);
+      await actorDb!.item_updates.delete(updateId);
     } catch {
       // best-effort; no action needed
     }
@@ -178,11 +200,11 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
   if (!item) return <DeleteToastHost />;
 
   // Filter optimistically-hidden updates out before handing to children.
-  const filteredItem = hiddenUpdateIds.length === 0
+  const filteredItem = visibleHiddenIds.length === 0
     ? item
     : {
         ...item,
-        updates: item.updates.filter((u) => !hiddenUpdateIds.includes(u.id)),
+        updates: item.updates.filter((u) => !visibleHiddenIds.includes(u.id)),
       };
 
   const distance = getDistanceToItem(position, item);

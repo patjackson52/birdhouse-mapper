@@ -23,6 +23,13 @@ type State = {
    * server-side too, so staying hidden is correct).
    */
   hiddenUpdateIds: string[];
+  preparedActorKey: string | null;
+  preparedPending: PendingDelete | null;
+  preparedHiddenUpdateIds: string[];
+  setPreparedPending: (actorKey: string, pending: PendingDelete | null) => void;
+  markPreparedHidden: (actorKey: string, id: string) => void;
+  unmarkPreparedHidden: (actorKey: string, id: string) => void;
+  clearPrepared: () => void;
   setPending: (p: PendingDelete) => void;
   clearPending: () => void;
   markHidden: (id: string) => void;
@@ -32,6 +39,22 @@ type State = {
 export const useDeleteStore = create<State>((set) => ({
   pending: null,
   hiddenUpdateIds: [],
+  preparedActorKey: null,
+  preparedPending: null,
+  preparedHiddenUpdateIds: [],
+  setPreparedPending: (actorKey, pending) => set((state) => ({
+    preparedActorKey: actorKey, preparedPending: pending,
+    preparedHiddenUpdateIds: state.preparedActorKey === actorKey ? state.preparedHiddenUpdateIds : [],
+  })),
+  markPreparedHidden: (actorKey, id) => set((state) => ({
+    preparedActorKey: actorKey,
+    preparedPending: state.preparedActorKey === actorKey ? state.preparedPending : null,
+    preparedHiddenUpdateIds: state.preparedActorKey === actorKey
+      ? Array.from(new Set([...state.preparedHiddenUpdateIds, id])) : [id],
+  })),
+  unmarkPreparedHidden: (actorKey, id) => set((state) => state.preparedActorKey === actorKey
+    ? { preparedHiddenUpdateIds: state.preparedHiddenUpdateIds.filter(value => value !== id) } : {}),
+  clearPrepared: () => set({ preparedActorKey: null, preparedPending: null, preparedHiddenUpdateIds: [] }),
   setPending: (p) => set({ pending: p }),
   clearPending: () => set({ pending: null }),
   markHidden: (id) =>

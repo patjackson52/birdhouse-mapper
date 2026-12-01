@@ -1,9 +1,10 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import Link from 'next/link';
+import Link from '@/lib/public-cache/Link';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { usePublicAccount } from '@/lib/public-cache/account';
 
 interface AvatarMenuProps {
   userEmail: string;
@@ -13,6 +14,7 @@ export function AvatarMenu({ userEmail }: AvatarMenuProps) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const router = useRouter();
+  const publicAccount = usePublicAccount();
   const initial = userEmail.charAt(0).toUpperCase();
 
   useEffect(() => {
@@ -28,6 +30,7 @@ export function AvatarMenu({ userEmail }: AvatarMenuProps) {
   async function handleSignOut() {
     const supabase = createClient();
     await supabase.auth.signOut();
+    if (publicAccount) { window.location.assign('/'); return; }
     router.push('/');
     router.refresh();
   }

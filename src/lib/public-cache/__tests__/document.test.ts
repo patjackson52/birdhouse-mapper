@@ -61,6 +61,40 @@ describe('original Next public document boundary', () => {
     }
   });
 
+  it('explicitly admits public browsing with opaque cookies without relaxing capture or offline admission', () => {
+    for (const cookie of ['audit_marker=1', 'setup_done=true; audit_marker=1',
+      'sb-fixture-auth-token=fixture-session',
+      'sb-fixture-auth-token.0=fixture-session-part; sb-fixture-auth-token.1=fixture-part',
+      'sb-fixture-auth-token=fixture-expired-session']) {
+      for (const path of ['/', '/map', '/about', '/list', '/project', '/map?item=11111111-1111-4111-8111-111111111111']) {
+        const value = request(path, { headers: { cookie } });
+        expect(preparedDocumentRoute(value, { publishedPaths: ['/project'] })).toBeNull();
+        expect(preparedDocumentRoute(value, { publicBrowsing: true, publishedPaths: ['/project'] })).toBe(path.split('?')[0]);
+      }
+      expect(preparedDocumentRoute(request('/map', { method: 'HEAD', headers: { cookie } }), { publicBrowsing: true })).toBe('/map');
+    }
+  });
+
+  it('does not treat cookie-bearing public browsing as authority for credentials, RSC, actions, drafts or private routes', () => {
+    const cookie = 'sb-fixture-auth-token=fixture-session';
+    for (const draft of ['__prerender_bypass=fixture', 'audit_marker=1; __next_preview_data=fixture']) {
+      expect(preparedDocumentRoute(request('/map', { headers: { cookie: draft } }), { publicBrowsing: true })).toBeNull();
+    }
+    for (const name of ['authorization', 'next-action', 'rsc', 'next-router-state-tree',
+      'next-router-prefetch', 'next-router-segment-prefetch', 'x-middleware-prefetch', 'range',
+      'if-range', 'if-match', 'if-unmodified-since', 'next-url', 'purpose', 'sec-purpose',
+      'x-nextjs-data', 'x-fieldmapper-public-render']) {
+      expect(preparedDocumentRoute(request('/map', { headers: { cookie, [name]: '' } }), { publicBrowsing: true })).toBeNull();
+    }
+    for (const path of ['/login', '/org', '/account', '/manage/edit/fixture', '/p/default', '/api/auth/callback',
+      '/map?preview=true', '/?full=1', '/project?preview=true', '/map?_rsc=fixture']) {
+      expect(preparedDocumentRoute(request(path, { headers: { cookie } }), { publicBrowsing: true, publishedPaths: [path] })).toBeNull();
+    }
+    expect(preparedDocumentRoute(request('/map', { method: 'POST', headers: { cookie } }), { publicBrowsing: true })).toBeNull();
+    expect(preparedDocumentRoute(request('/map', { headers: { cookie, accept: 'text/x-component' } }), { publicBrowsing: true })).toBeNull();
+    expect(preparedDocumentRoute(request('/map', { headers: { cookie, 'sec-fetch-dest': 'iframe' } }), { publicBrowsing: true })).toBeNull();
+  });
+
   it('retains the original complete hydrated document exactly, with a stable byte digest', async () => {
     const one = await captureOriginalDocument(response(), provenance);
     const two = await captureOriginalDocument(response(), provenance);

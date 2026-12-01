@@ -5,7 +5,7 @@ vi.mock('next/cache',()=>({unstable_cache:()=>state.cached,revalidateTag:vi.fn()
 vi.mock('../render-context',()=>({getPublicRenderContext:()=>state.captured}));
 vi.mock('../live-access',()=>({originalUiLiveAccess:async()=>({restricted:state.restricted})}));
 vi.mock('@supabase/supabase-js',()=>({createClient:()=>({from:(table:string)=>{
-  const query={select:()=>query,eq:()=>query,limit:()=>query,abortSignal:()=>query,single:async()=>({error:null,data:table==='orgs'
+  const query={select:()=>query,eq:()=>query,is:()=>query,limit:()=>query,abortSignal:()=>query,single:async()=>({error:null,data:table==='orgs'
     ?{name:'Fixture organization',default_property_id:'22222222-2222-4222-8222-222222222222',setup_complete:true,theme:null}
     :{id:'22222222-2222-4222-8222-222222222222',name:'Fixture property',puck_pages:state.pages}})};return query;
 }})}));
@@ -13,6 +13,7 @@ import {getConfig} from '@/lib/config/server';
 afterEach(()=>{vi.unstubAllEnvs();state.captured=null;state.restricted=false;state.cached.mockReset();state.pages={};});
 it('live B variants see a SQL/import page withdrawal without waiting for the ordinary config TTL',async()=>{
   vi.stubEnv('FAIRBANKS_ORIGINAL_UI_CACHE','true');vi.stubEnv('FAIRBANKS_STAGING_HOST','fairbanks-eagle-update-cache.patjackson52.workers.dev');
+  vi.stubEnv('PUBLIC_READINESS_PROPERTY_ID','22222222-2222-4222-8222-222222222222');
   state.pages={'/retired':{content:[]}};expect((await getConfig()).puckPages).toHaveProperty('/retired');
   state.pages={};expect((await getConfig()).puckPages).not.toHaveProperty('/retired');expect(state.cached).not.toHaveBeenCalled();
 });

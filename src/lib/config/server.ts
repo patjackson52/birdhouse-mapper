@@ -55,7 +55,7 @@ async function readSiteConfig(scope?: { orgId: string; propertyId: string }): Pr
       .from('properties')
       .select('id, name, pwa_name, description, map_default_lat, map_default_lng, map_default_zoom, map_style, custom_map, about_content, about_page_enabled, footer_text, footer_links, custom_nav_items, logo_url, puck_pages, puck_root, puck_template, map_display_config')
       .eq('id', propertyId);
-    if (scope) propertyQuery.eq('org_id', scope.orgId).abortSignal(AbortSignal.timeout(20_000));
+    if (scope) propertyQuery.eq('org_id', scope.orgId).eq('is_active', true).is('deleted_at', null).abortSignal(AbortSignal.timeout(20_000));
     const { data: property, error: propError } = await propertyQuery.single();
 
     if (propError || !property) {
@@ -94,7 +94,11 @@ export async function getConfig(): Promise<SiteConfig> {
   if (process.env.FAIRBANKS_ORIGINAL_UI_CACHE === 'true' &&
       isNativeServerHost(process.env.FAIRBANKS_STAGING_HOST)) {
     if ((await originalUiLiveAccess())?.restricted) return { ...DEFAULT_CONFIG };
-    return readSiteConfig();
+    const propertyId = process.env.PUBLIC_READINESS_PROPERTY_ID;
+    if (!propertyId || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(propertyId)) return { ...DEFAULT_CONFIG };
+    // The access check above authorizes this property, not an arbitrary future
+    // org default. Bind the service read to the same scope as public capture.
+    return readSiteConfig({ orgId: 'ddfc4974-49e1-4c13-b535-c39364560709', propertyId });
   }
   return getCachedConfig();
 }

@@ -2,6 +2,9 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { EnrichedUpdate } from '@/lib/types';
 
+let prepared = false;
+vi.mock('@/lib/public-cache/client', () => ({ usePublicCache: () => ({ prepared }) }));
+
 const pushMock = vi.fn();
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
@@ -70,6 +73,17 @@ describe('UpdateDetailSheet', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /close/i }));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('uses document navigation for species from prepared public details', () => {
+    const assign = vi.fn(); vi.stubGlobal('location', { assign }); prepared = true;
+    try {
+      render(<UpdateDetailSheet update={make({ species: [{ external_id: 14886, entity_id: 'e1', common_name: 'Eastern Bluebird', photo_url: 'b.png', native: true, cavity_nester: true }] })}
+        onClose={() => {}} onRequestDelete={() => {}} deletePermission={null} currentUserId="user-a" />);
+      fireEvent.click(screen.getAllByText('Eastern Bluebird')[0]);
+      expect(assign).toHaveBeenCalledWith('/species/14886?from=%2Fp%2Ffarm%2Fitem%2Fabc');
+      expect(pushMock).not.toHaveBeenCalled();
+    } finally { prepared = false; vi.unstubAllGlobals(); }
   });
 
   it('species row click pushes to /species/:id?from=<pathname>', () => {

@@ -8,6 +8,17 @@ const UNDO_WINDOW_MS = 13_000; // 8s UI + 5s grace
 type SoftDeleteSuccess = { undoToken: string; expiresAtMs: number; deletedAt: string };
 type SoftDeleteError = { error: string };
 
+async function actorLifetimeError(supabase: ReturnType<typeof createClient>, actorId: string) {
+  const { data: profile, error } = await supabase.from('users')
+    .select('id,is_temporary,session_expires_at').eq('id', actorId).is('deleted_at', null).maybeSingle();
+  if (error || !profile) return 'unauthenticated';
+  if (profile.is_temporary &&
+      (!Number.isFinite(Date.parse(profile.session_expires_at ?? '')) || Date.parse(profile.session_expires_at) <= Date.now())) {
+    return 'session_expired';
+  }
+  return null;
+}
+
 /**
  * Why the service-role client is used for the mutations below:
  *
@@ -29,12 +40,18 @@ type SoftDeleteError = { error: string };
  */
 
 export async function softDeleteUpdate(
-  updateId: string
+  updateId: string,
+  expectedActorId?: string
 ): Promise<SoftDeleteSuccess | SoftDeleteError> {
   const supabase = createClient();
   const { data: userRes } = await supabase.auth.getUser();
   if (!userRes?.user) return { error: 'unauthenticated' };
   const actorId = userRes.user.id;
+  // A public page may stay mounted while another tab changes accounts.
+  // Bind a click to its verified actor before any authorization or mutation.
+  if (expectedActorId !== undefined && expectedActorId !== actorId) return { error: 'account_changed' };
+  const lifetimeError = await actorLifetimeError(supabase, actorId);
+  if (lifetimeError) return { error: lifetimeError };
 
   const { data: canDelete, error: rpcErr } = await supabase.rpc(
     'can_user_delete_update',
@@ -82,12 +99,15 @@ type UndoSuccess = { success: true };
 type UndoError = { error: 'unauthenticated' | 'gone' | 'forbidden' | 'not_found' | string };
 
 export async function undoDeleteUpdate(
-  args: { updateId: string; undoToken: string }
+  args: { updateId: string; undoToken: string; expectedActorId?: string }
 ): Promise<UndoSuccess | UndoError> {
   const supabase = createClient();
   const { data: userRes } = await supabase.auth.getUser();
   if (!userRes?.user) return { error: 'unauthenticated' };
   const actorId = userRes.user.id;
+  if (args.expectedActorId !== undefined && args.expectedActorId !== actorId) return { error: 'account_changed' };
+  const lifetimeError = await actorLifetimeError(supabase, actorId);
+  if (lifetimeError) return { error: lifetimeError };
 
   const verified = verifyUndoToken(args.undoToken);
   if (!verified.ok) {

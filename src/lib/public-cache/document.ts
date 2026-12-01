@@ -1,5 +1,6 @@
-/** Only complete anonymous document requests may use a prepared Next document.
- * RSC/action/auth/draft variants retain the original live routing. */
+/** Prepared documents contain public content only. Captures/offline consumers
+ * remain anonymous; the edge may explicitly serve that content to cookie-bearing
+ * public browsing requests while account authority loads independently. */
 import type { SiteConfig } from '../config/types';
 const routes = new Set(['/', '/map', '/about', '/list']);
 const reserved = new Set(['api', 'admin', 'account', 'manage', 'org', 'platform', 'setup', 'login', 'signin', 'signup',
@@ -22,12 +23,19 @@ const stateHeaders = [
   'next-url', 'purpose', 'sec-purpose', 'x-nextjs-data', 'x-fieldmapper-public-render',
   'range', 'if-range', 'if-match', 'if-unmodified-since',
 ];
+const previewCookie = /(?:^|;)\s*__(?:prerender_bypass|next_preview_data)\s*=/;
 
-export function preparedDocumentRoute(request: Request, options: { publishedPaths?: readonly string[]; allowSetupMarker?: boolean } = {}): string | null {
+export function preparedDocumentRoute(request: Request, options: {
+  publishedPaths?: readonly string[];
+  allowSetupMarker?: boolean;
+  publicBrowsing?: boolean;
+} = {}): string | null {
   const url = new URL(request.url);
   const published = options.publishedPaths?.includes(url.pathname) && configuredRoute(url.pathname);
   if (!['GET', 'HEAD'].includes(request.method) || !(routes.has(url.pathname) || published) ||
-      stateHeaders.some(name => request.headers.has(name) && !(name === 'cookie' && options.allowSetupMarker && request.headers.get(name) === 'setup_done=true'))) return null;
+      previewCookie.test(request.headers.get('cookie') ?? '') ||
+      stateHeaders.some(name => request.headers.has(name) && !(name === 'cookie' &&
+        (options.publicBrowsing || options.allowSetupMarker && request.headers.get(name) === 'setup_done=true')))) return null;
   const destination = request.headers.get('sec-fetch-dest');
   if (destination && destination !== 'document') return null;
   if (!request.headers.get('accept')?.split(',').some(value =>

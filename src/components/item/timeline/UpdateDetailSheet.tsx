@@ -1,5 +1,6 @@
 'use client';
 
+import { usePublicCache } from '@/lib/public-cache/client';
 import { useState } from 'react';
 import type { EnrichedUpdate } from '@/lib/types';
 import { usePathname, useRouter } from 'next/navigation';
@@ -42,6 +43,7 @@ export function UpdateDetailSheet({
   currentUserId: string | null;
 }) {
   const router = useRouter();
+  const prepared = usePublicCache().prepared;
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -145,7 +147,10 @@ export function UpdateDetailSheet({
                     native: s.native,
                     cavity_nester: s.cavity_nester,
                   }}
-                  onOpen={() => router.push(`/species/${s.external_id}?from=${encodeURIComponent(pathname ?? '/')}`)}
+                  onOpen={() => {
+                    const href = `/species/${s.external_id}?from=${encodeURIComponent(pathname ?? '/')}`;
+                    if (prepared) window.location.assign(href); else router.push(href);
+                  }}
                 />
               ))}
             </div>

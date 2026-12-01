@@ -2,12 +2,29 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import ActionButtonsBlock from '../blocks/ActionButtonsBlock';
 
+let prepared = false;
+vi.mock('@/lib/public-cache/client', () => ({ usePublicCache: () => ({ prepared }) }));
+const nextLink = vi.hoisted(() => vi.fn());
+vi.mock('next/link', () => ({ default: (props: { href: string; children: React.ReactNode }) => {
+  nextLink(props); return <a href={props.href}>{props.children}</a>;
+} }));
+
 let mockParams: Record<string, string> = { slug: 'oak-meadow' };
 vi.mock('next/navigation', () => ({
   useParams: () => mockParams,
 }));
 
 describe('ActionButtonsBlock', () => {
+  it('uses document links for prepared edit and add-update without Next prefetch', () => {
+    prepared = true; nextLink.mockClear(); mockParams = { slug: 'oak-meadow' };
+    try {
+      render(<ActionButtonsBlock itemId="item-1" canEdit canAddUpdate isAuthenticated mode="live" />);
+      expect(screen.getByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/manage/edit/item-1');
+      expect(screen.getByRole('link', { name: 'Add Update' })).toHaveAttribute('href', '/p/oak-meadow/update/item-1');
+      expect(nextLink).not.toHaveBeenCalled();
+    } finally { prepared = false; }
+  });
+
   it('hides Edit button when canEdit is false', () => {
     mockParams = { slug: 'oak-meadow' };
     render(

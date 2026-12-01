@@ -58,6 +58,17 @@ describe('current public data in the original React tree', () => {
     expect(screen.queryByText('Public marker 43')).not.toBeInTheDocument();
   });
 
+  it('retains the prepared public tree with account-shaped cookies while freshness runs', async () => {
+    const { reload } = setup();
+    document.cookie = 'sb-existing-auth-token=synthetic'; document.cookie = 'unrelated=present';
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(reply('43'));
+    render(<PublicCacheProvider initial={view()}><Probe /></PublicCacheProvider>);
+    await screen.findByText('Public marker 43');
+    expect(screen.getByTestId('original-content')).toBeVisible();
+    expect(reload).not.toHaveBeenCalled();
+    document.cookie = 'sb-existing-auth-token=; Max-Age=0'; document.cookie = 'unrelated=; Max-Age=0';
+  });
+
   it('navigates to a matching new build without granting it account permissions or touching queues', async () => {
     const { reload } = setup();
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(reply('43', 'next-native-build'));

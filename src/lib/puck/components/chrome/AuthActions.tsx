@@ -1,11 +1,12 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import Link from 'next/link';
+import Link from '@/lib/public-cache/Link';
 import { createClient } from '@/lib/supabase/client';
 import { AvatarMenu } from '@/components/layout/AvatarMenu';
 import { NotificationBell } from '@/components/communications/NotificationBell';
 import { usePublicCache } from '@/lib/public-cache/client';
+import { usePublicAccount } from '@/lib/public-cache/account';
 
 interface AuthActionsProps {
   linkColor?: string;
@@ -13,6 +14,7 @@ interface AuthActionsProps {
 
 export function AuthActions({ linkColor }: AuthActionsProps) {
   const prepared = usePublicCache().prepared;
+  const account = usePublicAccount();
   const [userEmail, setUserEmail] = useState<string | null>(null);
 
   useEffect(() => {
@@ -34,10 +36,11 @@ export function AuthActions({ linkColor }: AuthActionsProps) {
     return () => subscription.unsubscribe();
   }, [prepared]);
 
-  if (!userEmail) return null;
+  const email = prepared ? account?.user?.email : userEmail;
+  if (!email) return null;
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-2" key={account?.actorKey ?? 'live'}>
       <NotificationBell linkColor={linkColor} />
       <Link
         href="/org"
@@ -47,7 +50,7 @@ export function AuthActions({ linkColor }: AuthActionsProps) {
       >
         <GearIcon className="w-5 h-5" />
       </Link>
-      <AvatarMenu userEmail={userEmail} />
+      <AvatarMenu userEmail={email} />
     </div>
   );
 }

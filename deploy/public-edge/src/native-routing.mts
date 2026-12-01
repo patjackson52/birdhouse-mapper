@@ -1,4 +1,5 @@
 import { preparedDocumentRoute } from '../../../src/lib/public-cache/document.ts';
+import { hasNativeAccountCookie } from '../../../src/lib/public-cache/account-cookie.ts';
 import { nativeBlob } from './native-artifacts.mts';
 import type { NativeArtifact, NativeDocument } from '../../../src/lib/public-cache/native-contract.ts';
 
@@ -19,7 +20,9 @@ export async function nativeRouting(req: Request, env: Env): Promise<Response | 
   const appManifest = env.PUBLIC_DOCUMENT_MODE === 'native' && path === '/api/manifest.json';
   const legacyDocument = env.PUBLIC_DOCUMENT_MODE === 'native' && path === '/public/site/document';
   const savedDocument = env.PUBLIC_DOCUMENT_MODE === 'native' && path === '/public/ui/document';
-  const route = env.PUBLIC_DOCUMENT_MODE === 'native' ? preparedDocumentRoute(req, { publishedPaths: [path], allowSetupMarker: true }) : null;
+  // Cookies select account state in the live application, never the bytes of
+  // this currently published public document. Account checks run separately.
+  const route = env.PUBLIC_DOCUMENT_MODE === 'native' ? preparedDocumentRoute(req, { publishedPaths: [path], publicBrowsing: true }) : null;
   if (!data && !media && !appManifest && !legacyDocument && !savedDocument && !route) return null;
   if (!["GET", "HEAD"].includes(req.method) || (data || media || appManifest) && url.search) return reply(404);
   if (legacyDocument && url.search && url.search !== '?map=1') return reply(404);
@@ -40,6 +43,10 @@ export async function nativeRouting(req: Request, env: Env): Promise<Response | 
     return reply(503);
   }
   if (current.status !== 200) {
+    // A withdrawn/protected public route may still have a live member view.
+    // The cookie only selects that fresh auth/RLS check; public protocol paths
+    // and pending publications remain terminal and never use this fallback.
+    if (route && [401, 403, 404, 410].includes(current.status) && hasNativeAccountCookie(req, env.PUBLIC_HOST, env.COMPAT_API_URL)) return null;
     const witness = { 'x-public-revision': current.revision };
     if (current.status === 503 && (route || legacyDocument || savedDocument)) return reply(503, req.method === 'HEAD' ? null :
       '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><p role="status">An update is being published…</p></body></html>',
@@ -66,7 +73,7 @@ export async function nativeRouting(req: Request, env: Env): Promise<Response | 
   if (!document && route === '/about') return reply(307, null, { location: '/' });
   // This is an admitted public document candidate. Absence in the current
   // generation is authoritative, including after a custom page was removed.
-  if (!document) return reply(404,null,witness);
+  if (!document) return route && hasNativeAccountCookie(req, env.PUBLIC_HOST, env.COMPAT_API_URL) ? null : reply(404,null,witness);
   return reply(200, req.method === 'HEAD' ? null : document.html, { ...witness, 'x-public-prepared': 'native',
     'x-public-document-sha256': document.sha256, 'content-type': 'text/html; charset=utf-8' });
 }

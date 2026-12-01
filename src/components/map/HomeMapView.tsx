@@ -39,6 +39,7 @@ import { watchPublicProperty } from '@/lib/offline/publication-watch';
 import { mark } from '@/lib/perf/marks';
 import { usePublicCache } from '@/lib/public-cache/client';
 import { loadPublicGeometry } from '@/lib/public-cache/geometry';
+import { usePublicAccount } from '@/lib/public-cache/account';
 
 function runWhenIdle(fn: () => void, timeoutMs = 2000): void {
   if (typeof window === 'undefined') return;
@@ -75,6 +76,7 @@ export function HomeMapView() {
 
 function HomeMapViewContent() {
   const prepared = usePublicCache();
+  const publicAccount = usePublicAccount();
   const [items, setItems] = useState<Item[]>([]);
   const [itemTypes, setItemTypes] = useState<ItemType[]>([]);
   const [customFields, setCustomFields] = useState<CustomField[]>([]);
@@ -595,7 +597,7 @@ function HomeMapViewContent() {
       <DetailPanel
         item={selectedItem}
         onClose={() => setSelectedItem(null)}
-        isAuthenticated={isAuthenticated}
+        isAuthenticated={prepared.prepared ? !!publicAccount?.user : isAuthenticated}
         canEditItem={permissions.items.edit_any || permissions.items.edit_assigned}
         canAddUpdate={permissions.updates.create}
         onSheetStateChange={setSheetState}
