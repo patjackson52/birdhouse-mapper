@@ -1,3 +1,4 @@
+import { useSelectedDetailPhoto } from '@/lib/public-cache/detail-media';
 import type { EnrichedUpdate } from '@/lib/types';
 import { Attribution } from './Attribution';
 import { SpeciesAvatar } from '@/components/species/SpeciesAvatar';
@@ -28,6 +29,7 @@ export function RailCard({
   const species = update.species ?? [];
   const updateType = update.update_type ?? { id: '', name: 'Update', icon: '📝' };
   const firstPhoto = photos[0];
+  const photoUrl = useSelectedDetailPhoto(firstPhoto?.storage_path, (firstPhoto as typeof firstPhoto & { url?: string })?.url);
   const speciesStack = species.slice(0, 3);
   return (
     <div className="relative pl-7" style={{ paddingBottom: isLast ? 0 : 14 }}>
@@ -45,7 +47,7 @@ export function RailCard({
       >
         {firstPhoto ? (
           <div className="h-[66px] w-[66px] shrink-0 overflow-hidden rounded-[10px] bg-sage-light">
-            <img src={(firstPhoto as any).url ?? ''} alt="" className="h-full w-full object-cover" />
+            <img src={photoUrl} alt="" className="h-full w-full object-cover" />
           </div>
         ) : (
           <div className="flex h-[66px] w-[66px] shrink-0 items-center justify-center rounded-[10px] bg-sage-light text-[26px]">

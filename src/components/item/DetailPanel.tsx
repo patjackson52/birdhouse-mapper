@@ -57,10 +57,12 @@ interface DetailPanelProps {
   isAuthenticated?: boolean;
   canEditItem?: boolean;
   canAddUpdate?: boolean;
+  accountHistoryLoading?: boolean;
+  accountHistoryUnavailable?: boolean;
   onSheetStateChange?: (state: SheetState | null) => void;
 }
 
-export default function DetailPanel({ item, onClose, isAuthenticated, canEditItem, canAddUpdate, onSheetStateChange }: DetailPanelProps) {
+export default function DetailPanel({ item, onClose, isAuthenticated, canEditItem, canAddUpdate, onSheetStateChange, accountHistoryLoading = false, accountHistoryUnavailable = false }: DetailPanelProps) {
   const prepared = usePublicCache();
   const account = usePublicAccount();
   const actorDb = prepared.prepared ? null : getOfflineDb();
@@ -210,7 +212,9 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
   const distance = getDistanceToItem(position, item);
   const layout = item.item_type?.layout ?? null;
 
-  const content = layout ? (
+  const historyStatus = accountHistoryLoading ? <p role="status" className="mb-3 text-xs text-sage">Loading account history…</p> :
+    accountHistoryUnavailable ? <p role="status" className="mb-3 text-xs text-sage">Account history unavailable — showing public details.</p> : null;
+  const content = <>{historyStatus}{layout ? (
     <div>
       <div className="flex items-start justify-between mb-3">
         <div className="flex-1 min-w-0">
@@ -388,7 +392,7 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
         />
       </div>
     </div>
-  );
+  )}</>;
 
   // Mobile: bottom sheet
   if (isMobile) {

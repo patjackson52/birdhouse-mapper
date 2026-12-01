@@ -43,6 +43,9 @@ export function UndoToast({
     <div
       role="status"
       aria-live="polite"
+      // The public page hides during publication; this actor-bound, token-free
+      // command remains available within its existing undo deadline.
+      style={{ visibility: 'visible' }}
       className="pointer-events-auto fixed bottom-7 left-[14px] right-[14px] z-[250] flex items-center gap-[10px] overflow-hidden rounded-[12px] bg-forest-dark px-[14px] py-3 text-white shadow-[0_10px_28px_rgba(0,0,0,0.28)] font-body fm-toast-in"
     >
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 opacity-90">

@@ -40,6 +40,8 @@ import { mark } from '@/lib/perf/marks';
 import { usePublicCache } from '@/lib/public-cache/client';
 import { loadPublicGeometry } from '@/lib/public-cache/geometry';
 import { usePublicAccount } from '@/lib/public-cache/account';
+import { useSelectedAccountDetail } from '@/lib/public-cache/selected-detail';
+import { SelectedDetailMediaProvider } from '@/lib/public-cache/detail-media';
 
 function runWhenIdle(fn: () => void, timeoutMs = 2000): void {
   if (typeof window === 'undefined') return;
@@ -83,6 +85,7 @@ function HomeMapViewContent() {
   const [selectedItem, setSelectedItem] = useState<ItemWithDetails | null>(
     null,
   );
+  const accountDetail = useSelectedAccountDetail(selectedItem);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const { permissions } = usePermissions();
   const [loading, setLoading] = useState(true);
@@ -594,14 +597,18 @@ function HomeMapViewContent() {
       )}
 
       {/* Detail panel */}
+      <SelectedDetailMediaProvider media={accountDetail.media}>
       <DetailPanel
-        item={selectedItem}
+        item={accountDetail.item}
+        accountHistoryLoading={accountDetail.loading}
+        accountHistoryUnavailable={accountDetail.error}
         onClose={() => setSelectedItem(null)}
         isAuthenticated={prepared.prepared ? !!publicAccount?.user : isAuthenticated}
         canEditItem={permissions.items.edit_any || permissions.items.edit_assigned}
         canAddUpdate={permissions.updates.create}
         onSheetStateChange={setSheetState}
       />
+      </SelectedDetailMediaProvider>
 
       {/* Public photo submission button */}
       {allowPublicContributions && orgId && (

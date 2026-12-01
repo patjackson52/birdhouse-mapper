@@ -33,6 +33,23 @@ describe('UndoToast', () => {
     expect(onUndo).toHaveBeenCalled();
   });
 
+  it('keeps its token-free command visible while a publication fence hides public content', () => {
+    const onUndo = vi.fn();
+    render(<div data-testid="publication-fence" style={{ visibility: 'hidden' }}>
+      <p>Public content stays hidden</p>
+      <UndoToast pending={{ updateId: 'private-update-id', undoToken: 'private-undo-token', expiresAtMs: Date.now() + 8000, update: null }}
+        onUndo={onUndo} onExpire={() => {}} />
+    </div>);
+    const toast = screen.getByText('Update deleted').closest('[role="status"]')!;
+    expect(screen.getByTestId('publication-fence')).toHaveStyle({ visibility: 'hidden' });
+    expect(getComputedStyle(screen.getByText('Public content stays hidden')).visibility).toBe('hidden');
+    expect(getComputedStyle(toast).visibility).toBe('visible');
+    expect(toast.textContent).not.toContain('private-update-id');
+    expect(toast.textContent).not.toContain('private-undo-token');
+    fireEvent.click(screen.getByText('Undo'));
+    expect(onUndo).toHaveBeenCalledOnce();
+  });
+
   it('fires onExpire after the deadline passes', () => {
     vi.useFakeTimers();
     const onExpire = vi.fn();
