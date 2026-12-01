@@ -19,6 +19,7 @@ import PhotoViewer from '@/components/ui/PhotoViewer';
 import LayoutRendererDispatch from '@/components/layout/LayoutRendererDispatch';
 import { createClient } from '@/lib/supabase/client';
 import { usePermissions } from '@/lib/permissions/hooks';
+import { deletePreparedUpdate } from '@/lib/delete-updates/prepared-commands';
 import { softDeleteUpdate } from '@/app/items/[itemId]/updates/actions';
 import { useDeleteStore } from '@/stores/deleteSlice';
 import { DeleteToastHost } from '@/components/delete/DeleteToastHost';
@@ -156,7 +157,7 @@ export default function DetailPanel({ item, onClose, isAuthenticated, canEditIte
     // Save the original row (from item.updates, hydrated from the offline
     // cache) so we can restore it to IndexedDB if the user undoes.
     const savedUpdate = item?.updates.find((u) => u.id === updateId) ?? null;
-    const res = publicUserId ? await softDeleteUpdate(updateId, publicUserId) : await softDeleteUpdate(updateId);
+    const res = publicUserId ? await deletePreparedUpdate(updateId, publicUserId) : await softDeleteUpdate(updateId);
     if ('error' in res) {
       console.error('delete failed:', res.error);
       return;

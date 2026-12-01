@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useDeleteStore, type PendingDelete } from '@/stores/deleteSlice';
 import { UndoToast } from './UndoToast';
+import { undoPreparedUpdate } from '@/lib/delete-updates/prepared-commands';
 import { undoDeleteUpdate } from '@/app/items/[itemId]/updates/actions';
 import { track } from '@/lib/telemetry/track';
 import { getOfflineDb } from '@/lib/offline/db';
@@ -34,8 +35,9 @@ export function DeleteToastHost() {
     if (prepared && (!publicActor || !publicUserId || !await account?.isCurrentActor(publicActor))) return;
     const started = pending.expiresAtMs - 8000;
     const elapsedMs = Date.now() - started;
-    const res = await undoDeleteUpdate({ updateId: pending.updateId, undoToken: pending.undoToken,
-      ...(publicUserId ? { expectedActorId: publicUserId } : {}) });
+    const res = publicUserId
+      ? await undoPreparedUpdate({ updateId: pending.updateId, undoToken: pending.undoToken, expectedActorId: publicUserId })
+      : await undoDeleteUpdate({ updateId: pending.updateId, undoToken: pending.undoToken });
     if (prepared) {
       if (!publicActor || !await account?.isCurrentActor(publicActor)) return;
       const state = useDeleteStore.getState();

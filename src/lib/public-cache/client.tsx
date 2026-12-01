@@ -2,7 +2,7 @@
 
 import { nativeBrowserHost } from './site';
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { assertPublicView, publicRevision, type PublicView } from './view';
 import { boundedPublicBytes } from './bounded';
 import { acceptNativeOfflineView, blockNativeOfflineView, nativeOfflineBarrier, refreshNativeOfflineDocument, clearNativeOfflineCache } from './offline';
@@ -24,16 +24,21 @@ export function preparedPhotoUrl(path: string): string | null {
   return aliases ? aliases[path] ?? '/public/ui/media/unavailable' : null;
 }
 
-export function PublicCacheProvider({ initial, children }: { initial: PublicView | null; children: ReactNode }) {
+export function PublicCacheProvider({ initial: incoming, children }: { initial: PublicView | null; children: ReactNode }) {
+  const [initial] = useState(incoming);
+  const mismatch = useRef(false);
+  if (!!incoming !== !!initial || incoming && initial && (incoming.build !== initial.build ||
+      incoming.property.id !== initial.property.id || incoming.property.org_id !== initial.property.org_id)) mismatch.current = true;
+  const documentMismatch = mismatch.current;
   const [view, setView] = useState(initial);
   const [freshness, setFreshness] = useState<Freshness>(initial ? 'checking' : 'current');
   const [blocked, setBlocked] = useState(false);
   // Parent rendering precedes photo children. Values are public aliases only,
   // and are cleared whenever this is an ordinary/account-bound document.
-  if (typeof window !== 'undefined') (window as BrowserPublic).__fieldmapperPublicPhotos = initial ? view?.photoUrls ?? {} : undefined;
+  if (typeof window !== 'undefined') (window as BrowserPublic).__fieldmapperPublicPhotos = initial && !documentMismatch ? view?.photoUrls ?? {} : undefined;
 
   useEffect(() => {
-    if (!initial || location.hostname !== host) return;
+    if (!initial || documentMismatch || location.hostname !== host) return;
     let disposed = false, checking = false, queued = false;
     let currentRevision = initial.revision, authorityGeneration = 0;
     let socket: WebSocket | undefined, retry: ReturnType<typeof setTimeout> | undefined;
@@ -154,7 +159,15 @@ export function PublicCacheProvider({ initial, children }: { initial: PublicView
       document.removeEventListener('visibilitychange', resume);
       navigator.serviceWorker?.removeEventListener('message', workerMessage);
     };
-  }, [initial?.property.id, initial?.build]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [initial?.property.id, initial?.build, documentMismatch]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A live Flight patch cannot promote a prepared document into an account
+  // workspace or render its incoming private children. Require a new document.
+  if (documentMismatch) return <PublicContext.Provider value={{ prepared: !!initial, view: null, freshness: 'unavailable' }}>
+    <div role="status" className="p-6 text-forest-dark">This page needs to be reloaded.{' '}
+      <a href={typeof location !== 'undefined' && location.href ? location.href : '/'} className="underline">Reload page</a>
+    </div>
+  </PublicContext.Provider>;
 
   const message: Record<Freshness, string> = {
     checking: 'Checking for updates…', current: '', offline: 'Offline — showing last-known public data.',

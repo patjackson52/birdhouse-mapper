@@ -27,6 +27,7 @@ declare global {
     fixtureDetailDbOpens: string[];
     fixtureDetailView: ReturnType<typeof view>;
     fixtureDetailCurrent: ReturnType<typeof view>;
+    fixtureDetailNullInitial: () => void;
     __fieldmapperPublicPhotos?: Record<string, string>;
   }
 }
@@ -54,9 +55,11 @@ it.each([
       import {SelectedDetailMediaProvider} from './src/lib/public-cache/detail-media';
       import PhotoViewer from './src/components/ui/PhotoViewer';
       import {UndoToast} from './src/components/delete/UndoToast';
+      import {deletePreparedUpdate,undoPreparedUpdate} from './src/lib/delete-updates/prepared-commands';
       function App(){
         const state=usePublicCache(),account=usePublicAccount(),[selected,setSelected]=useState(null);
         const [undo,setUndo]=useState(null),[undone,setUndone]=useState(false);
+        const [mountKey]=useState(()=>crypto.randomUUID());
         window.fixtureDetailCurrent=state.view;
         const publicItem=selected?{...state.view.rows.items.find(item=>item.id===selected),item_type:state.view.rows.item_types[0],
           updates:[],photos:[],custom_fields:[],entities:[],stats:{updatesCount:0,speciesCount:0,contributorsCount:0}}:null;
@@ -66,14 +69,20 @@ it.each([
           <button id="select-first" onClick={()=>setSelected(state.view.rows.items[0].id)}>First marker</button>
           <button id="select-second" onClick={()=>setSelected(state.view.rows.items[1].id)}>Second marker</button>
           <button id="close-detail" onClick={()=>setSelected(null)}>Close detail</button>
-          <button id="prepare-undo" onClick={()=>setUndo({updateId:'fixture-deletion',undoToken:'fixture-token',expiresAtMs:Date.now()+8000,update:null})}>Prepare Undo</button>
-          <UndoToast pending={undo} onUndo={()=>{setUndo(null);setUndone(true);}} onExpire={()=>setUndo(null)}/><p id="undo-result">{undone?'undone':''}</p>
+          <p id="mount-key">{mountKey}</p><p id="prepared">{String(state.prepared)}</p>
+          <button id="prepare-undo" onClick={async()=>{const updateId='99999999-9999-4999-8999-999999999999',expectedActorId=account.user.id;
+            const result=await deletePreparedUpdate(updateId,expectedActorId);
+            if('undoToken' in result)setUndo({...result,updateId,expectedActorId,update:null});}}>Delete through JSON</button>
+          <UndoToast pending={undo} onUndo={()=>{void undoPreparedUpdate({updateId:undo.updateId,expectedActorId:undo.expectedActorId,undoToken:undo.undoToken}).then(result=>{
+            if('success' in result){setUndo(null);setUndone(true);}});}} onExpire={()=>setUndo(null)}/><p id="undo-result">{undone?'undone':''}</p>
           <p id="detail-loading">{String(detail.loading)}</p><p id="detail-error">{detail.error??''}</p>
           <p id="selected">{detail.item?.id??''}</p><div id="history">{detail.item?.updates.map(update=><p key={update.id}>{update.content}</p>)}</div>
           <div id="private-photos"><SelectedDetailMediaProvider media={detail.media}><PhotoViewer photos={detail.item?.photos??[]}/></SelectedDetailMediaProvider></div>
         </>;
       }
-      createRoot(document.getElementById('app')).render(<PublicCacheProvider initial={window.fixtureDetailView}><OfflineProvider><App/></OfflineProvider></PublicCacheProvider>);
+      const root=createRoot(document.getElementById('app'));
+      function render(initial){root.render(<PublicCacheProvider initial={initial}><OfflineProvider><App/></OfflineProvider></PublicCacheProvider>);}
+      window.fixtureDetailNullInitial=()=>render(null);render(window.fixtureDetailView);
     ` } })).outputFiles[0].text;
   const source = view(); source.rows.item_updates = []; source.rows.photos = [];
   source.rows.items.push({ ...source.rows.items[0], id: secondItem, name: 'Second public marker' });
@@ -82,6 +91,7 @@ it.each([
   const initialPublic = JSON.stringify(source), initialAliases = JSON.stringify(source.photoUrls);
   const dataHeld = new Set<string>(), imageHeld = new Set<string>(), pending: Held[] = [], requests: Array<{ path: string; actor: string | null }> = [];
   const rpcRequests: Array<{ name: string; method: string; fenced: boolean }> = [];
+  const commands: Array<{ path: string; method: string | undefined; type: string | undefined; origin: string | undefined; cookie: boolean; action: boolean; rsc: boolean; actor: unknown }> = [];
   let scopeExpiresAt = Date.now() + 3_600_000, documentReads = 0, currentStatus = 200;
   const actorLabel = (actor: string) => actor === actorA ? 'A' : 'B';
   const history = (actor: string, item: string) => 'PRIVATE RLS HISTORY ' + actorLabel(actor) + ' ' + item;
@@ -126,6 +136,17 @@ it.each([
     }
     if (path === '/auth/v1/user') { if (!actor) { res.writeHead(401).end(); return; }
       json(res, { id: actor, email: actor + '@fixture.invalid', aud: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2026-11-28T12:00:00Z' }); return; }
+    if (path === '/api/item-updates/delete' || path === '/api/item-updates/undo') {
+      const chunks: Buffer[] = []; req.on('data', (chunk: Buffer) => chunks.push(chunk)); req.on('end', () => {
+        const body = JSON.parse(Buffer.concat(chunks).toString()) as Record<string, unknown>;
+        commands.push({ path, method: req.method, type: req.headers['content-type'], origin: req.headers.origin,
+          cookie: !!req.headers.cookie, action: !!req.headers['next-action'], rsc: !!req.headers.rsc, actor: body.expectedActorId });
+        // A harmless cookie change exercises the real account recheck without
+        // turning JSON into a Next action/Flight response or changing document mode.
+        res.setHeader('set-cookie', 'fixture_auth_refresh=' + commands.length + '; Path=/; Secure; SameSite=Lax');
+        json(res, path.endsWith('/delete') ? { undoToken: 'fixture-undo-token', expiresAtMs: Date.now() + 8000, deletedAt: new Date().toISOString() } : { success: true });
+      }); return;
+    }
     if (path.startsWith('/rest/v1/rpc/')) {
       const name = path.split('/').at(-1)!, fenced = needsPublicationFence(req.url, req.method); rpcRequests.push({ name, method: req.method!, fenced });
       if (fenced || !actor) { res.writeHead(403).end(); return; }
@@ -178,7 +199,8 @@ it.each([
     if (page) await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   };
   try {
-    await setActor(null, actorA); const page = await context.newPage(), errors: string[] = [];
+    await setActor(null, actorA); const page = await context.newPage(), errors: string[] = [], flightRequests: string[] = [];
+    page.on('request', request => { if (request.headers().rsc || request.headers()['next-action'] || request.headers()['next-router-prefetch']) flightRequests.push(new URL(request.url()).pathname); });
     page.on('pageerror', error => errors.push(error.message)); await page.goto(origin + '/map');
     await expect.poll(() => page.locator('#state').textContent()).toBe('current');
     await expect.poll(() => page.locator('#actor').textContent(), { timeout: 8000 }).toBe(actorA);
@@ -216,17 +238,22 @@ it.each([
     expect(await page.locator('#history').textContent()).toBe(history(actorB, secondItem));
     // A real publication fences the detail tree for longer than the Undo
     // window. The actual toast alone overrides inherited CSS visibility.
-    await page.locator('#prepare-undo').click(); currentStatus = 503;
+    const beforeCommandMount = await page.locator('#mount-key').textContent();
+    await page.locator('#prepare-undo').click(); await expect.poll(() => commands.length).toBe(1); currentStatus = 503;
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await expect.poll(() => page.locator('#state').textContent()).toBe('pending');
     expect(await page.locator('main').isVisible()).toBe(false);
     expect(await page.locator('#history').evaluate(node => getComputedStyle(node).visibility)).toBe('hidden');
-    expect(await page.getByRole('button', { name: 'Undo', exact: true }).isVisible()).toBe(true);
+    await expect.poll(() => page.getByRole('button', { name: 'Undo', exact: true }).isVisible()).toBe(true);
     await page.getByRole('button', { name: 'Undo', exact: true }).click();
-    expect(await page.locator('#undo-result').textContent()).toBe('undone');
+    await expect.poll(() => page.locator('#undo-result').textContent()).toBe('undone');
     currentStatus = 200; await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await expect.poll(() => page.locator('#state').textContent()).toBe('current');
     await expect.poll(() => page.locator('#history').textContent()).toBe(history(actorB, secondItem));
+    expect(await page.locator('#mount-key').textContent()).toBe(beforeCommandMount); expect(await page.locator('#prepared').textContent()).toBe('true');
+    expect(commands).toEqual(['/api/item-updates/delete', '/api/item-updates/undo'].map(path => ({
+      path, method: 'POST', type: 'application/json', origin, cookie: true, action: false, rsc: false, actor: actorB,
+    })));
     imageHeld.add(heldKey(actorB, source.rows.items[0].id)); await page.locator('#select-first').click();
     await expect.poll(() => pending.some(held => held.image && held.key === heldKey(actorB, source.rows.items[0].id))).toBe(true);
     await setActor(page, null); await expect.poll(() => page.locator('#history').textContent()).toBe('');
@@ -247,11 +274,18 @@ it.each([
       for (const name of await caches.keys()) { const cache = await caches.open(name); for (const request of await cache.keys()) out.push({ url: request.url, body: await (await cache.match(request))!.text() }); }
       return out;
     });
-    expect(cacheState.some(entry => entry.url.includes('/storage/') || entry.url.includes('/rest/') || entry.body.includes('PRIVATE RLS HISTORY'))).toBe(false);
+    expect(cacheState.some(entry => entry.url.includes('/storage/') || entry.url.includes('/rest/') || entry.url.includes('/api/item-updates/') || entry.body.includes('PRIVATE RLS HISTORY'))).toBe(false);
     expect(rpcRequests.length).toBeGreaterThan(0); expect(rpcRequests.every(request => request.method === 'POST' && !request.fenced)).toBe(true);
     expect(requests.some(request => request.path.startsWith('/storage/v1/object/') && request.actor === actorA)).toBe(true);
     expect(requests.some(request => request.path.startsWith('/storage/v1/object/') && request.actor === actorB)).toBe(true);
-    expect(documentReads).toBe(1); expect(errors).toEqual([]);
+    // A patched null prop on this same document cannot replace the prepared
+    // offline branch with an account database or retain live-layout children.
+    await page.evaluate(() => window.fixtureDetailNullInitial());
+    await expect.poll(() => page.locator('main').count()).toBe(0);
+    expect(await page.getByRole('link', { name: 'Reload page' }).getAttribute('href')).toBe(origin + '/map');
+    expect(await page.evaluate(() => window.fixtureDetailDbOpens)).toEqual([]);
+    expect(await page.evaluate(async () => (await indexedDB.databases()).map(db => db.name))).toEqual([]);
+    expect(flightRequests).toEqual([]); expect(documentReads).toBe(1); expect(errors).toEqual([]);
   } finally {
     for (const held of pending.splice(0)) held.response.destroy();
     await context.close(); await browser.close(); await new Promise<void>(done => server.close(() => done())); await rm(dir, { recursive: true, force: true });
