@@ -94,7 +94,11 @@ export async function getConfig(): Promise<SiteConfig> {
   if (process.env.FAIRBANKS_ORIGINAL_UI_CACHE === 'true' &&
       isNativeServerHost(process.env.FAIRBANKS_STAGING_HOST)) {
     if ((await originalUiLiveAccess())?.restricted) return { ...DEFAULT_CONFIG };
-    return readSiteConfig();
+    const propertyId = process.env.PUBLIC_READINESS_PROPERTY_ID;
+    if (!propertyId || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(propertyId)) return { ...DEFAULT_CONFIG };
+    // The access check above authorizes this property, not an arbitrary future
+    // org default. Bind the service read to the same scope as public capture.
+    return readSiteConfig({ orgId: 'ddfc4974-49e1-4c13-b535-c39364560709', propertyId });
   }
   return getCachedConfig();
 }

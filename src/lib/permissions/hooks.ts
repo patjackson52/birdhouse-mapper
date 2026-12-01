@@ -6,26 +6,9 @@ import { getOfflineActor } from '@/lib/offline/db';
 import { accountIsolationEnabled } from '@/lib/offline/account-identity';
 import { usePublicCache } from '@/lib/public-cache/client';
 
-export interface UserPermissions {
-  items: { view: boolean; create: boolean; edit_any: boolean; edit_assigned: boolean; delete: boolean };
-  updates: { view: boolean; create: boolean; edit_own: boolean; edit_any: boolean; delete: boolean };
-  attachments: { upload: boolean; delete_own: boolean; delete_any: boolean };
-  isAdmin: boolean;
-}
-
-const EMPTY_PERMISSIONS: UserPermissions = {
-  items: { view: false, create: false, edit_any: false, edit_assigned: false, delete: false },
-  updates: { view: false, create: false, edit_own: false, edit_any: false, delete: false },
-  attachments: { upload: false, delete_own: false, delete_any: false },
-  isAdmin: false,
-};
-
-const ADMIN_PERMISSIONS: UserPermissions = {
-  items: { view: true, create: true, edit_any: true, edit_assigned: true, delete: true },
-  updates: { view: true, create: true, edit_own: true, edit_any: true, delete: true },
-  attachments: { upload: true, delete_own: true, delete_any: true },
-  isAdmin: true,
-};
+import { ADMIN_PERMISSIONS, EMPTY_PERMISSIONS, type UserPermissions } from './model';
+import { usePublicAccount } from '@/lib/public-cache/account';
+export type { UserPermissions } from './model';
 
 const PERMISSIONS_CACHE_KEY = 'cached_user_permissions';
 
@@ -60,6 +43,7 @@ function getCachedPermissions(actor:string|null): UserPermissions | null {
  */
 export function usePermissions(): { permissions: UserPermissions; userBaseRole: string; loading: boolean } {
   const prepared = usePublicCache().prepared;
+  const account = usePublicAccount();
   const [permissions, setPermissions] = useState<UserPermissions>(EMPTY_PERMISSIONS);
   const [userBaseRole, setUserBaseRole] = useState<string>('viewer');
   const [loading, setLoading] = useState(true);
@@ -159,5 +143,7 @@ export function usePermissions(): { permissions: UserPermissions; userBaseRole: 
     fetchPermissions();
   }, [prepared]);
 
-  return { permissions, userBaseRole, loading };
+  return prepared && account
+    ? { permissions: account.permissions, userBaseRole: account.userBaseRole, loading: account.loading }
+    : { permissions, userBaseRole, loading };
 }

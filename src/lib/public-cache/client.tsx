@@ -6,6 +6,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { assertPublicView, publicRevision, type PublicView } from './view';
 import { boundedPublicBytes } from './bounded';
 import { acceptNativeOfflineView, blockNativeOfflineView, nativeOfflineBarrier, refreshNativeOfflineDocument, clearNativeOfflineCache } from './offline';
+import { PublicAccountProvider } from './account';
 
 type Freshness = 'checking' | 'current' | 'offline' | 'pending' | 'withdrawn' | 'unavailable';
 type PublicState = { prepared: boolean; view: PublicView | null; freshness: Freshness };
@@ -62,11 +63,8 @@ export function PublicCacheProvider({ initial, children }: { initial: PublicView
     async function refresh() {
       if (disposed || document.hidden) return;
       if (!navigator.onLine) { setFreshness('offline'); return; }
-      // A signed-in document must be rendered through live authorization and
-      // its own account database. Never upgrade a public snapshot into authority.
-      if (/(?:^|;\s*)sb-[^=]*auth-token(?:\.\d+)?=/.test(document.cookie)) {
-        location.reload(); return;
-      }
+      // Public browsing stays public when account state changes. Account
+      // controls validate independently and never promote this view into a queue.
       if (checking) { queued = true; return; }
       checking = true;
       try {
@@ -164,11 +162,13 @@ export function PublicCacheProvider({ initial, children }: { initial: PublicView
     unavailable: 'Unable to check for updates — showing last-known public data.',
   };
   return <PublicContext.Provider value={{ prepared: !!initial, view, freshness }}>
+    <PublicAccountProvider prepared={!!initial} view={initial ? view : null}>
     {initial && freshness !== 'current' && <div role="status" className={freshness === 'checking' ? 'sr-only' :
       'fixed inset-x-0 top-0 z-[100] px-4 py-2 text-sm bg-sage-light text-forest-dark shadow-sm'}>
       {blocked && freshness === 'unavailable' ? 'Unable to verify this page. Reconnect to check for updates.' :
         blocked && freshness === 'offline' ? 'Offline — reconnect to verify the update.' : message[freshness]}
     </div>}
     {initial ? <div className="contents" style={blocked ? { visibility: 'hidden' } : undefined}>{view ? children : null}</div> : children}
+    </PublicAccountProvider>
   </PublicContext.Provider>;
 }

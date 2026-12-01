@@ -1,0 +1,29 @@
+# 0018 — Render public pages before account startup
+
+## Status
+
+Accepted November 30, 2026, for the user's request to fix and verify slow regular-browser production visits end to end. Deployment and measured acceptance are recorded separately; acceptance of this decision does not certify a latency target.
+
+## Context
+
+ADR0016's prepared original interface bypassed sleeping services for anonymous requests. Ordinary cookies, including a retained sign-in session, selected the live origin instead. A client-side cookie check also reloaded prepared pages. Production API startup samples near a reported twenty-second visit averaged 14.4 seconds. Previous anonymous staging evidence did not cover this regular-browser path. See [the diagnosis](../../memory/procedures/fairbanks-production-load-diagnosis.md).
+
+## Decision
+
+On the two exact admitted native-publication hosts, serve currently eligible public HTML independently of cookies. Preserve preview, authorization headers, mutations, RSC, prefetch and private-route exclusions. Existing durable publication, withdrawal, revision and offline reopening barriers remain authoritative. Captures and offline document admission retain their stricter default contract.
+
+Keep the original React interface mounted. After its initial paint, a memory-only account provider can use an exact-host session hint to request fresh identity, profile lifetime and property-scoped permissions. Hints grant no authority. Anonymous visitors do not initialize account services. Delayed or failed authentication leaves the public page usable. Account/fingerprint changes and expiration clear controls and pending command presentation; obsolete asynchronous responses cannot restore them.
+
+Prepared pages retain their public read-only in-memory data provider. They never open an account IndexedDB, start account synchronization or replay pending edits. Links to editing and administration perform document navigation into the existing authenticated application. Inline delete/undo commands bind the expected actor and verify current identity and profile lifetime on the server; their prepared-page optimism is memory-only and actor-bound. Existing account offline workspaces retain their established ownership and replay checks.
+
+A terminal public withdrawal can route an exact-host session-shaped HTML request to independent live authorization. It cannot override a pending publication, authorize protocol/media endpoints or revive an offline public copy. Live configuration access requires membership in the exact configured property and a valid profile; the service configuration read is bound to that same organization/property, including the current default-property assertion. Read-only permission RPCs use GET to avoid opening a publication write fence.
+
+Deploy and verify on isolated B before production. Preserve current secrets, OAuth, storage, DNS, writer ownership and minimum-zero service settings. No paid warm instances or database plan changes are part of this fix.
+
+## Consequences
+
+Public content no longer waits for account/API/database startup in a regular browser. Account controls can appear later after verification, and the first protected operation can still pay a backend cold-start cost. This change does not reduce the original hero's download size or promise a particular mobile LCP, mutation publication time or private-page response time.
+
+Verification must include real prepared React hydration with delayed authentication, valid/expired/harmless cookies, property and account transitions, map/edit navigation, delete/undo, withdrawal/private denial, safe offline reopening and actual hosted after-idle observations. Anonymous no-wake evidence and signed-in post-paint backend wake are separate acceptance facts.
+
+Operational note: the source Supabase organization was subsequently downgraded to Free on November 29 at the user's request, after cutover verification. ADR0017's Pro retention was the historical cutover gate. Neon remains authoritative and the source remains frozen; DNS rollback alone is still unsafe after target writes.

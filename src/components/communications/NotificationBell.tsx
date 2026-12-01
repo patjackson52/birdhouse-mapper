@@ -1,17 +1,32 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import Link from 'next/link';
+import Link from '@/lib/public-cache/Link';
 import { createClient } from '@/lib/supabase/client';
+import { usePublicAccount } from '@/lib/public-cache/account';
 
 interface NotificationBellProps {
   linkColor?: string;
 }
 
 export function NotificationBell({ linkColor }: NotificationBellProps) {
+  const account = usePublicAccount();
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
+    if (account) {
+      setUnreadCount(0);
+      const actor = account.actorKey, userId = account.user?.id;
+      if (!actor || !userId) return;
+      let disposed = false;
+      const client = createClient();
+      void (async () => {
+        const { count } = await client.from('notifications').select('*', { count: 'exact', head: true })
+          .eq('user_id', userId).eq('is_read', false);
+        if (!disposed && await account.isCurrentActor(actor) && !disposed) setUnreadCount(count ?? 0);
+      })().catch(() => {});
+      return () => { disposed = true; };
+    }
     const supabase = createClient();
 
     async function fetchCount() {
@@ -35,7 +50,7 @@ export function NotificationBell({ linkColor }: NotificationBellProps) {
     });
 
     return () => subscription.unsubscribe();
-  }, []);
+  }, [account?.actorKey, account?.user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <Link

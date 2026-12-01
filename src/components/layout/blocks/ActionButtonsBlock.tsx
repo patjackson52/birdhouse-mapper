@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import Link from '@/lib/public-cache/Link';
 import { useParams } from 'next/navigation';
 
 interface ActionButtonsBlockProps {

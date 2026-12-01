@@ -5,6 +5,8 @@ import { usePathname } from 'next/navigation';
 import { useState, useEffect } from 'react';
 import { useConfig } from '@/lib/config/client';
 import { createClient } from '@/lib/supabase/client';
+import { usePublicCache } from '@/lib/public-cache/client';
+import { usePublicAccount } from '@/lib/public-cache/account';
 
 export default function Navigation({
   isAuthenticated: initialAuth = false,
@@ -13,17 +15,22 @@ export default function Navigation({
 }) {
   const pathname = usePathname();
   const config = useConfig();
+  const prepared = usePublicCache().prepared;
+  const account = usePublicAccount();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(initialAuth);
 
   // Keep auth state in sync for client-side navigations (login/logout)
   useEffect(() => {
+    if (prepared) return;
     const supabase = createClient();
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setIsAuthenticated(!!session?.user);
     });
     return () => subscription.unsubscribe();
-  }, []);
+  }, [prepared]);
+
+  const authenticated = prepared ? !!account?.user : isAuthenticated;
 
   // Hide org navigation on platform pages — they render their own PlatformNav.
   // Detect via cookie set by middleware for platform context.
@@ -89,7 +96,7 @@ export default function Navigation({
                   {link.label}
                 </Link>
               ))}
-              {isAuthenticated && (
+              {authenticated && (
                 <>
                   <div className="w-px h-6 bg-sage-light mx-2" />
                   <Link
@@ -144,7 +151,7 @@ export default function Navigation({
                   {link.label}
                 </Link>
               ))}
-              {isAuthenticated && (
+              {authenticated && (
                 <Link
                   href="/org"
                   onClick={() => setMobileMenuOpen(false)}
@@ -181,7 +188,7 @@ export default function Navigation({
               </Link>
             );
           })}
-          {isAuthenticated && (
+          {authenticated && (
             <>
               <Link
                 href="/account/notifications"

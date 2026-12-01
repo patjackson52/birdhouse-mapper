@@ -3,14 +3,31 @@ import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
 import { createPublicSqlReader } from './sql-reader';
 
-/** Only live variants of isolated B reach this path. A cookie/RSC variant or
- * the shared login layout must not serialize withdrawn published config.
- * Authenticated documents keep their existing live authorization workflow. */
+/** Live variants on the admitted hosts must not serialize withdrawn config
+ * merely because the caller has a valid account in another organization. */
 async function readLiveAccess() {
   if (process.env.FAIRBANKS_ORIGINAL_UI_CACHE !== 'true' ||
       !isNativeServerHost(process.env.FAIRBANKS_STAGING_HOST)) return null;
-  const { data: { user } } = await createClient().auth.getUser();
-  if (user) return { user, restricted: false };
+  const client = createClient();
+  const { data: { user } } = await client.auth.getUser();
+  if (user) {
+    try {
+      const propertyId = process.env.PUBLIC_READINESS_PROPERTY_ID;
+      if (propertyId && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(propertyId)) {
+        const { data: profile, error: profileError } = await client.from('users')
+          .select('id,is_temporary,session_expires_at').eq('id', user.id).is('deleted_at', null).maybeSingle();
+        const validLifetime = profile && (!profile.is_temporary ||
+          Number.isFinite(Date.parse(profile.session_expires_at ?? '')) && Date.parse(profile.session_expires_at) > Date.now());
+        if (!profileError && validLifetime) {
+          const { data: accessible, error } = await client.rpc('user_accessible_property_ids', { p_user_id: user.id }, { get: true });
+          if (!error && Array.isArray(accessible) && accessible.includes(propertyId)) return { user, restricted: false };
+        }
+      }
+    } catch {
+      // No private authority on an unavailable profile/permission response.
+    }
+  }
+  // Nonmembers and expired profiles retain only the anonymous public view.
   try {
     const query = createPublicSqlReader(process.env.PUBLIC_EDGE_ENCODER_DATABASE_URL!);
     const value = (await query('SELECT edge.original_public_scope() data'))[0]?.data;
